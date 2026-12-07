@@ -1,468 +1,258 @@
-import { FileText, Link as LinkIcon, Loader2, Volume2, X } from 'lucide-react'
-import { type FormEvent, type KeyboardEvent, useCallback, useState } from 'react'
-import { Tooltip } from '../../components/Tooltip'
-import { api, type ArticleExtractResponse } from '../../lib/api'
-import { cn } from '../../lib/cn'
-import { useModels } from '../../lib/queries'
-import { type SpeechSegment, usePlaygroundSpeech } from '../../lib/use-playground-speech'
-import { PlaygroundSpeechPreviewPlayer } from './PlaygroundSpeechPreviewPlayer'
-import { PlaygroundSpeechSegmentedPlayer } from './PlaygroundSpeechSegmentedPlayer'
-import { buildSpeechFilename, formatSpeechClock } from './playgroundSpeechUtils'
+import { Link as LinkIcon, Volume2 } from 'lucide-react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { type ArticleExtractResponse, api } from '../../lib/api'
+import { splitSpeechIntoSegments } from '../../lib/playground-speech-segments'
+import { useElapsedMs } from '../../lib/use-elapsed'
+import { usePlaygroundSpeech } from '../../lib/use-playground-speech'
+import { useScrollToBottom } from '../../lib/use-scroll-to-bottom'
+import { PlaygroundSpeechArticleInput } from './PlaygroundSpeechArticleInput'
+import { PlaygroundComposer } from './PlaygroundComposer'
+import { PlaygroundEmptyState, type PlaygroundSample } from './PlaygroundEmptyState'
+import { PlaygroundModelSelect } from './PlaygroundModelSelect'
+import { PlaygroundSpeechEntryCard } from './PlaygroundSpeechEntryCard'
+import { PlaygroundSpeechPendingCard } from './PlaygroundSpeechPendingCard'
+import { type SpeechMode, PlaygroundSpeechToolbar } from './PlaygroundSpeechToolbar'
+import { PlaygroundTextInput } from './PlaygroundTextInput'
+import { formatAudioEstimate, formatRuntime, measureSpeechRates } from './playgroundSpeechUtils'
 
-type SpeechMode = 'text' | 'article'
+// OpenAI's /v1/audio/speech input limit; servers do not report their own.
+const MAX_SPEECH_INPUT_CHARS = 4_096
+
+const SAMPLES: PlaygroundSample[] = [
+  { label: '“The build is green.”', text: 'The build is green.' },
+  { label: '“Your meeting starts in five minutes.”', text: 'Your meeting starts in five minutes.' },
+  {
+    label: 'A 3-sentence paragraph',
+    text: 'The weights load at startup, so the health check passes only once the model is actually ready. The first request no longer stalls behind a lazy load. The dashboard shows the model as ready the moment it is serving.',
+  },
+  {
+    label: 'Numbers & dates test',
+    text: 'On March 3rd, 2026 at 4:45 PM, invoice #10482 for $1,299.95 was paid; 37.5% of 2,048 requests finished in under 0.8 seconds.',
+  },
+]
+
+type PendingRender = { input: string; voice: string; startedAt: number }
 
 export function PlaygroundSpeech() {
   const speech = usePlaygroundSpeech()
   const [mode, setMode] = useState<SpeechMode>('text')
+  const [pending, setPending] = useState<PendingRender | null>(null)
   const [articleUrl, setArticleUrl] = useState('')
   const [article, setArticle] = useState<ArticleExtractResponse | null>(null)
   const [articleText, setArticleText] = useState('')
   const [articleLoading, setArticleLoading] = useState(false)
   const [articleError, setArticleError] = useState<string | null>(null)
-  const { data: models } = useModels()
-  const localModels = models?.filter((m) => m.kind === 'local') ?? []
-  const peerModels = models?.filter((m) => m.kind === 'peer') ?? []
+  const feedRef = useRef<HTMLDivElement | null>(null)
 
-  const handleSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!speech.text.trim()) return
-      speech.generate()
-      speech.setText('')
-    },
-    [speech.generate, speech.text, speech.setText],
+  const { charsPerSec, realtimeFactor } = useMemo(
+    () => measureSpeechRates(speech.entries, speech.model),
+    [speech.entries, speech.model],
   )
+  const articleChunks = useMemo(() => splitSpeechIntoSegments(articleText).length, [articleText])
+  const readingEntry = speech.entries.find((entry) => entry.status === 'generating') ?? null
+  const running = speech.loading
+  const elapsedMs = useElapsedMs(running ? (pending?.startedAt ?? readingEntry?.createdAt ?? null) : null)
+  const formatLabel = speech.format === 'default' ? 'audio' : speech.format
 
-  const handleExtractArticle = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault()
-      const url = articleUrl.trim()
-      if (!url || articleLoading) return
+  const textInput = speech.text.trim()
+  const overLimit = textInput.length > MAX_SPEECH_INPUT_CHARS
+  const canRun =
+    Boolean(speech.model) &&
+    (mode === 'text' ? Boolean(textInput) && !overLimit : Boolean(article && articleText.trim()))
+  // Until an article is extracted, the primary button extracts instead of reading.
+  const needsExtract = mode === 'article' && !article
+  const canExtract = Boolean(articleUrl.trim()) && !articleLoading && !running
+  let runLabel = 'Read aloud'
+  if (mode === 'text') runLabel = 'Speak'
+  else if (needsExtract) runLabel = articleLoading ? 'Extracting…' : 'Extract'
+  const RunIcon = needsExtract ? LinkIcon : Volume2
+  const runIcon = <RunIcon className="size-3.5" strokeWidth={2} aria-hidden="true" />
 
-      setArticleLoading(true)
-      setArticleError(null)
-      try {
-        const result = await api.extractArticle(url)
-        setArticle(result)
-        setArticleText(result.text)
-      } catch (err) {
-        setArticle(null)
-        setArticleText('')
-        setArticleError(err instanceof Error ? err.message : String(err))
-      } finally {
-        setArticleLoading(false)
-      }
-    },
-    [articleLoading, articleUrl],
-  )
-
-  const handleArticleUrlChange = useCallback((value: string) => {
-    setArticleUrl(value)
-    setArticle(null)
-    setArticleText('')
+  const extractArticle = useCallback(async () => {
+    const url = articleUrl.trim()
+    setArticleLoading(true)
     setArticleError(null)
-  }, [])
+    try {
+      const result = await api.extractArticle(url)
+      setArticle(result)
+      setArticleText(result.text)
+    } catch (err) {
+      setArticle(null)
+      setArticleText('')
+      setArticleError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setArticleLoading(false)
+    }
+  }, [articleUrl])
 
-  const handleSpeakArticle = useCallback(() => {
-    if (!speech.model || !article || !articleText.trim() || speech.loading) return
-    void speech.generateSegments({
-      input: articleText,
-      source: {
-        type: 'article',
-        url: article.url,
-        finalUrl: article.finalUrl,
-        title: article.title,
-        siteName: article.siteName,
-        wordCount: article.wordCount,
-        truncated: article.truncated,
-      },
-    })
-  }, [article, articleText, speech.generateSegments, speech.loading, speech.model])
+  const run = useCallback(async () => {
+    if (!canRun || running) return
+    const input = mode === 'text' ? textInput : articleText.trim()
+    // Multi-chunk articles get their own feed card from the hook straight away.
+    const showPending = mode === 'text' || articleChunks <= 1
+    if (showPending) setPending({ input, voice: speech.voice.trim() || 'default', startedAt: Date.now() })
+    try {
+      if (mode === 'text') await speech.generate({ input })
+      else if (article)
+        await speech.generateSegments({
+          input,
+          source: {
+            type: 'article',
+            url: article.url,
+            finalUrl: article.finalUrl,
+            title: article.title,
+            siteName: article.siteName,
+            wordCount: article.wordCount,
+            truncated: article.truncated,
+          },
+        })
+    } finally {
+      setPending(null)
+    }
+  }, [article, articleChunks, articleText, canRun, mode, running, speech, textInput])
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault()
-        handleSubmit(e as unknown as FormEvent)
-      }
-    },
-    [handleSubmit],
-  )
+  // Keep the newest card (and the pending one) in view.
+  useScrollToBottom(feedRef, speech.entries.length + (pending ? 1 : 0))
 
-  const autoResize = useCallback((el: HTMLTextAreaElement) => {
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
-  }, [])
+  let meta: string
+  let hint: string
+  if (running && pending) {
+    meta = `rendering · ${(elapsedMs / 1000).toFixed(1)}s · ${speech.model}`
+    hint = 'text stays editable · esc stops'
+  } else if (running) {
+    const done = readingEntry?.segments?.length ?? 0
+    const total = readingEntry?.totalSegments ?? 1
+    meta = `reading · chunk ${Math.min(done + 1, total)} / ${total} · ${formatRuntime(elapsedMs / 1000)}`
+    hint = 'finished chunks play while the rest render'
+  } else if (mode === 'text') {
+    meta = overLimit
+      ? `${textInput.length.toLocaleString()} / ${MAX_SPEECH_INPUT_CHARS.toLocaleString()} chars`
+      : `${textInput.length.toLocaleString()} chars${textInput ? ` · ${formatAudioEstimate(textInput.length / charsPerSec)} audio` : ''}`
+    hint = '↵ new line · ⌘↵ speak'
+  } else {
+    const chars = articleText.trim().length
+    meta = article ? `${articleChunks} chunks · ${formatAudioEstimate(chars / charsPerSec)} audio` : ''
+    hint = article ? 'paste a URL · ↵ extract · edit text before reading' : 'paste a URL · ↵ extract'
+  }
 
-  const downloadAudio = useCallback((audioUrl: string, input: string, createdAt: number) => {
-    const link = document.createElement('a')
-    link.href = audioUrl
-    link.download = buildSpeechFilename(input, createdAt)
-    link.click()
-  }, [])
-
-  const downloadSegment = useCallback((segment: SpeechSegment, createdAt: number) => {
-    const link = document.createElement('a')
-    link.href = segment.audioUrl
-    link.download = buildSpeechFilename(`segment ${segment.index + 1} ${segment.input}`, createdAt)
-    link.click()
-  }, [])
-
-  const renderLabel = (renderMs: number | null) =>
-    renderMs != null ? `${(renderMs / 1000).toFixed(1)} s render` : '— render'
-  const ratioLabel = (renderMs: number | null, durationSec: number | null) =>
-    renderMs != null && durationSec != null && renderMs > 0
-      ? `${(durationSec / (renderMs / 1000)).toFixed(1)}× real-time`
-      : '— real-time'
-  const durationLabel = (durationSec: number | null) =>
-    durationSec != null ? formatSpeechClock(durationSec) : '--:--.-'
-  const articleReady = Boolean(article && articleText.trim())
+  const capabilities = [
+    speech.voices ? `${speech.voices.length} voices` : null,
+    `max ${MAX_SPEECH_INPUT_CHARS.toLocaleString()} chars per render`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border bg-surface-1/70 px-6 py-3">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex min-w-[220px] items-center gap-3 border-r border-border pr-4">
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">model</div>
-            <select
-              id="pg-speech-model"
-              className="select-native min-w-0 border-0 bg-transparent py-0 font-mono text-xs text-fg outline-none"
-              value={speech.model}
-              onChange={(e) => speech.setModel(e.target.value)}
-            >
-              <option value="">select…</option>
-              {localModels.length > 0 ? (
-                <optgroup label="Local">
-                  {localModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id}
-                      {m.running ? ' ●' : ''}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {peerModels.length > 0 ? (
-                <optgroup label="Peers">
-                  {peerModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-            </select>
-          </div>
-
-          <div className="flex min-w-[180px] items-center gap-3 border-r border-border pr-4">
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">voice</div>
-            {speech.voices ? (
-              <select
-                id="pg-speech-voice"
-                className="select-native min-w-0 border-0 bg-transparent py-0 font-mono text-xs text-fg outline-none"
-                value={speech.voice}
-                onChange={(e) => speech.setVoice(e.target.value)}
-              >
-                <option value="">default</option>
-                {speech.voices.map((voice) => (
-                  <option key={voice} value={voice}>
-                    {voice}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                id="pg-speech-voice"
-                type="text"
-                className="min-w-0 border-0 bg-transparent font-mono text-xs text-fg outline-none"
-                placeholder="voice name…"
-                value={speech.voice}
-                onChange={(e) => speech.setVoice(e.target.value)}
-              />
-            )}
-          </div>
-
-          <div className="ml-auto flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.08em] text-fg-dim">
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">
-              input
-            </div>
-            <div
-              className="flex overflow-hidden rounded border border-border bg-surface-2 p-0.5"
-              role="group"
-              aria-label="Speech input mode"
-            >
-              {(['text', 'article'] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  className={cn(
-                    'rounded-sm px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] transition-[background-color,color] duration-100',
-                    mode === item ? 'bg-accent text-accent-on' : 'text-fg-dim hover:bg-surface-1 hover:text-fg',
-                  )}
-                  aria-pressed={mode === item}
-                  onClick={() => setMode(item)}
-                >
-                  {item === 'text' ? 'text' : 'article'}
-                </button>
+      <div ref={feedRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-0 px-6 pt-5 pb-4">
+        {speech.entries.length > 0 || pending ? (
+          <div className="mx-auto mt-auto flex w-full max-w-[920px] flex-col gap-4">
+            {speech.entries
+              .slice()
+              .reverse()
+              .map((entry) => (
+                <PlaygroundSpeechEntryCard
+                  key={entry.id}
+                  entry={entry}
+                  charsPerSec={charsPerSec}
+                  format={formatLabel}
+                  onRemove={() => speech.removeEntry(entry.id)}
+                  onStop={speech.stop}
+                />
               ))}
-            </div>
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">format</div>
-            <div className="text-xs normal-case tracking-normal text-fg">mp3 • 24 kHz</div>
+            {pending ? (
+              <PlaygroundSpeechPendingCard
+                input={pending.input}
+                voice={pending.voice}
+                startedAt={pending.startedAt}
+                estimatedAudioSec={pending.input.length / charsPerSec}
+                realtimeFactor={realtimeFactor}
+                format={formatLabel}
+                onStop={speech.stop}
+              />
+            ) : null}
           </div>
-        </div>
+        ) : speech.error ? null : (
+          <PlaygroundEmptyState
+            icon={<Volume2 className="size-5" strokeWidth={1.5} />}
+            title="No speech yet"
+            samples={SAMPLES}
+            onSample={(text) => {
+              setMode('text')
+              speech.setText(text)
+            }}
+          >
+            Type below and press ⌘↵, or start from a sample.
+            <br />
+            Every render appears here with its waveform, duration and real-time factor.
+          </PlaygroundEmptyState>
+        )}
+        {speech.error ? (
+          <div className="mx-auto mt-4 w-full max-w-[920px] rounded border border-err bg-err-bg px-3.5 py-2.5 font-mono text-xs text-err">
+            {speech.error}
+          </div>
+        ) : null}
       </div>
 
-      <section className="panel !rounded-none !border-t-0 !bg-transparent flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-surface-0 px-6 pt-5 pb-4">
-          {speech.error ? (
-            <div className="rounded border border-err bg-err-bg px-3.5 py-2.5 font-mono text-xs text-err">
-              {speech.error}
-            </div>
-          ) : null}
-
-          {mode === 'article' ? (
-            <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3 rounded border border-border bg-surface-2 p-4">
-              <form className="flex flex-col gap-3" onSubmit={handleExtractArticle}>
-                <div className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">
-                  <LinkIcon className="size-3.5" aria-hidden="true" />
-                  <label htmlFor="pg-speech-article-url">article url</label>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <input
-                    id="pg-speech-article-url"
-                    type="url"
-                    className="min-w-0 flex-1 rounded border border-border bg-surface-1 px-3 py-2 font-mono text-xs text-fg transition-[border-color,box-shadow] duration-100 ease-out focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    placeholder="https://example.com/article"
-                    value={articleUrl}
-                    onChange={(e) => handleArticleUrlChange(e.target.value)}
-                    disabled={articleLoading || speech.loading}
-                    aria-describedby="pg-speech-article-help"
-                  />
-                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                    <div className="flex flex-col gap-2 rounded border border-border bg-surface-1 p-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-fg-faint">
-                          Step 1
-                        </span>
-                        <span className="font-mono text-[10px] text-fg-dim">Required first</span>
-                      </div>
-                      <button
-                        type="submit"
-                        className="btn btn-secondary btn-md w-full justify-center"
-                        disabled={!articleUrl.trim() || articleLoading || speech.loading}
-                      >
-                        {articleLoading ? (
-                          <Loader2 className="size-3.5 shrink-0 animate-spin" strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <FileText className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                        )}
-                        <span>Extract text</span>
-                      </button>
-                      <p className="text-[11px] leading-4 text-fg-dim">Pull the readable article body into the editor. Make any necessary edits before initializing text-to-speech generation.</p>
-                    </div>
-
-                    <div
-                      className={cn(
-                        'flex flex-col gap-2 rounded border border-border bg-surface-1 p-2.5 transition-opacity duration-100',
-                        !articleReady && 'opacity-65',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-fg-faint">
-                          Step 2
-                        </span>
-                        <span className="font-mono text-[10px] text-fg-dim">
-                          {articleReady ? 'Ready after review' : 'Extract text first'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-md w-full justify-center"
-                        disabled={!speech.model || !articleReady || speech.loading || articleLoading}
-                        onClick={handleSpeakArticle}
-                        aria-describedby="pg-speech-read-step-help"
-                      >
-                        {speech.loading ? (
-                          <Loader2 className="size-3.5 shrink-0 animate-spin" strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <Volume2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                        )}
-                        <span>Read aloud</span>
-                      </button>
-                      <p id="pg-speech-read-step-help" className="text-[11px] leading-4 text-fg-dim">
-                        Review or edit the extracted text, then generate chunked audio.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <p id="pg-speech-article-help" className="text-[12px] leading-5 text-fg-dim">
-                  Fetches the page server-side, extracts the readable article body, then lets you edit the text before
-                  generating speech.
-                </p>
-              </form>
-
-              {articleError ? (
-                <div className="rounded border border-err bg-err-bg px-3.5 py-2.5 font-mono text-xs text-err">
-                  {articleError}
-                </div>
+      <div className="bg-surface-0 px-6 pb-5">
+        <PlaygroundComposer
+          header={
+            <>
+              <PlaygroundModelSelect
+                id="pg-speech-model"
+                type="speech"
+                value={speech.model}
+                onChange={speech.setModel}
+              />
+              {speech.model ? (
+                <span className="ml-auto shrink-0 font-mono text-[11px] text-fg-dim">{capabilities}</span>
               ) : null}
-
-              {article ? (
-                <div className="flex flex-col gap-3 rounded border border-border bg-surface-1 p-3">
-                  <div className="flex flex-col gap-1">
-                    <div className="text-sm font-semibold text-fg">{article.title ?? 'Untitled article'}</div>
-                    <div className="font-mono text-[11px] text-fg-dim">
-                      {[article.siteName ?? getUrlHost(article.finalUrl), article.byline, `${article.wordCount} words`]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </div>
-                    {article.truncated ? (
-                      <div className="rounded border border-warn bg-warn-bg px-2.5 py-1.5 font-mono text-[11px] text-warn">
-                        Extracted text was trimmed to {article.text.length.toLocaleString()} characters for this first
-                        pass.
-                      </div>
-                    ) : null}
-                  </div>
-                  <label
-                    htmlFor="pg-speech-article-text"
-                    className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint"
-                  >
-                    extracted text
-                  </label>
-                  <textarea
-                    id="pg-speech-article-text"
-                    className="min-h-48 resize-y rounded border border-border bg-surface-0 px-3 py-2 text-[13px] leading-6 text-fg transition-[border-color,box-shadow] duration-100 ease-out focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    value={articleText}
-                    onChange={(e) => setArticleText(e.target.value)}
-                    disabled={speech.loading}
-                    spellCheck={false}
-                  />
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {speech.entries.length > 0 ? (
-            <div className="mx-auto flex w-full max-w-[920px] flex-col gap-4">
-              {speech.entries.map((entry) => {
-                const articleSource = entry.source?.type === 'article' ? entry.source : null
-                const segments = entry.segments ?? []
-                const isSegmented = entry.totalSegments != null
-                const audioUrl = entry.audioUrl
-                return (
-                  <div key={entry.id} className="flex flex-col gap-3 rounded border border-border bg-surface-2 p-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-fg-faint">
-                        {articleSource ? 'article preview' : 'preview'}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <div className="text-right font-mono text-[11px] leading-none text-fg-dim">
-                          <span>{entry.voice}</span> ·<span>{durationLabel(entry.audioDurationSec)}</span> ·
-                          <span>{renderLabel(entry.renderMs)}</span> ·
-                          <span>{ratioLabel(entry.renderMs, entry.audioDurationSec)}</span>
-                        </div>
-                        <Tooltip label="Close">
-                          <button
-                            type="button"
-                            className="flex h-4 w-4 items-center justify-center rounded-sm bg-transparent text-fg-dim transition-[background-color,color,transform] duration-100 hover:bg-surface-1 hover:text-fg active:scale-[0.96]"
-                            onClick={() => speech.removeEntry(entry.id)}
-                            aria-label="Remove speech result"
-                          >
-                            <X className="size-3 shrink-0" strokeWidth={2} />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </div>
-                    {articleSource ? (
-                      <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-surface-1 px-2.5 py-2 font-mono text-[11px] text-fg-dim">
-                        <FileText className="size-3.5 text-fg-faint" strokeWidth={2} aria-hidden="true" />
-                        <span className="text-fg">{articleSource.title ?? getUrlHost(articleSource.finalUrl)}</span>
-                        <span>·</span>
-                        <span>{articleSource.siteName ?? getUrlHost(articleSource.finalUrl)}</span>
-                        <span>·</span>
-                        <span>{articleSource.wordCount} words</span>
-                        {articleSource.truncated ? <span>· trimmed</span> : null}
-                      </div>
-                    ) : null}
-                    {isSegmented ? (
-                      <PlaygroundSpeechSegmentedPlayer
-                        segments={segments}
-                        totalSegments={entry.totalSegments ?? segments.length}
-                        status={entry.status ?? 'complete'}
-                        estimatedAudioDurationSec={entry.estimatedAudioDurationSec}
-                        onDownloadSegment={(segment) => downloadSegment(segment, entry.createdAt ?? Date.now())}
-                      />
-                    ) : audioUrl ? (
-                      <>
-                        <div className="text-[13px] leading-[1.6] text-fg">
-                          {previewSpeechInput(entry.input, !!articleSource)}
-                        </div>
-                        <PlaygroundSpeechPreviewPlayer
-                          key={audioUrl}
-                          src={audioUrl}
-                          durationHint={entry.audioDurationSec}
-                          onDownload={() => downloadAudio(audioUrl, entry.input, entry.createdAt ?? Date.now())}
-                        />
-                      </>
-                    ) : null}
-                  </div>
-                )
-              })}
-            </div>
-          ) : !speech.loading && !speech.error && mode === 'text' ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-fg-faint">
-              <Volume2 className="h-10 w-10 opacity-30" strokeWidth={1.25} />
-              <span>Convert text to speech</span>
-            </div>
-          ) : null}
-        </div>
-
-        {mode === 'text' ? (
-          <form className="flex items-end gap-2 border-t border-border px-4 py-3" onSubmit={handleSubmit}>
-            <label htmlFor="pg-speech-text" className="sr-only">
-              Text to speak
-            </label>
-            <textarea
-              id="pg-speech-text"
-              className="max-h-[200px] flex-1 resize-none overflow-hidden rounded border border-border bg-surface-1 px-3 py-2 text-[13px] leading-6 text-fg transition-[border-color,box-shadow] duration-100 ease-out focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-              placeholder={speech.model ? 'Enter text to speak…' : 'Select a model first…'}
-              value={speech.text}
-              onChange={(e) => speech.setText(e.target.value)}
-              disabled={!speech.model}
-              rows={1}
-              onKeyDown={handleKeyDown}
-              onInput={(e) => autoResize(e.currentTarget)}
-              spellCheck={false}
+            </>
+          }
+          toolbar={
+            <PlaygroundSpeechToolbar
+              mode={mode}
+              onModeChange={setMode}
+              voices={speech.voices}
+              voice={speech.voice}
+              onVoiceChange={speech.setVoice}
+              format={speech.format}
+              onFormatChange={speech.setFormat}
             />
-            <Tooltip label="Generate speech">
-              <button
-                type="submit"
-                className="btn btn-primary btn-md"
-                disabled={!speech.model || !speech.text.trim() || speech.loading}
-              >
-                {speech.loading ? (
-                  <Loader2 className="size-3.5 shrink-0 animate-spin" strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <Volume2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                )}
-                <span>speak</span>
-              </button>
-            </Tooltip>
-          </form>
-        ) : null}
-      </section>
+          }
+          meta={meta}
+          running={running}
+          canRun={needsExtract ? canExtract : canRun}
+          onRun={() => void (needsExtract ? extractArticle() : run())}
+          onStop={speech.stop}
+          runLabel={runLabel}
+          runIcon={runIcon}
+          hint={hint}
+        >
+          {mode === 'text' ? (
+            <PlaygroundTextInput
+              id="pg-speech-text"
+              label="Text to speak"
+              placeholder="Type or paste text to speak…"
+              value={speech.text}
+              onChange={speech.setText}
+              running={running}
+            />
+          ) : (
+            <PlaygroundSpeechArticleInput
+              url={articleUrl}
+              onUrlChange={setArticleUrl}
+              onExtract={() => void extractArticle()}
+              extracting={articleLoading}
+              error={articleError}
+              article={article}
+              text={articleText}
+              onTextChange={setArticleText}
+              running={running}
+            />
+          )}
+        </PlaygroundComposer>
+      </div>
     </div>
   )
-}
-
-function getUrlHost(value: string) {
-  try {
-    return new URL(value).hostname.replace(/^www\./, '')
-  } catch {
-    return 'article'
-  }
-}
-
-function previewSpeechInput(input: string, compact: boolean) {
-  if (!compact || input.length <= 500) return input
-  return `${input.slice(0, 500).trimEnd()}…`
 }

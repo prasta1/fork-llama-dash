@@ -1,24 +1,23 @@
 import type { ApiKey } from '../db/schema.ts'
 import { inferenceBackend } from '../inference/backend.ts'
 import { getAttributionSettings, getPrivacySettings } from '../admin/settings.ts'
-import { extractAttribution } from './attribution.ts'
+import { extractAttribution, type RequestAttribution } from './attribution.ts'
 import {
   applyProxyBodyHeaders,
   applyProxyBodyTransform,
   getProxyForwardBody,
   getProxyLoggedBody,
   prepareProxyBody,
-  restoreProxyBodyContentLength,
   type ProxyForwardBody,
   type ProxyBodySnapshot,
 } from './body.ts'
-import { filterRequestHeaders, redactInjectedHeaders } from './headers.ts'
+import { deleteGatewayAuthHeaders, filterRequestHeaders, redactInjectedHeaders } from './headers.ts'
 import { proxyRoutingNeedsBody } from './routing.ts'
 import type { RoutingOutcome, TransformResult } from './transforms.ts'
 import { emptyRoutingOutcome } from './transforms.ts'
 import { selectUpstream } from './upstream.ts'
+import { canonicalProxyEndpoint } from '../proxy-path.ts'
 import { REDACTED_INJECTED_CREDENTIAL } from './credential-placeholders.ts'
-import { emptyCompressionOutcome, type CompressionOutcome } from './context-compression.ts'
 
 export type ProxyContext = {
   request: Request
@@ -29,13 +28,8 @@ export type ProxyContext = {
   defaultUpstream: string
   upstream: string
   reqHeaders: Record<string, string>
-  attribution: {
-    clientName: string | null
-    endUserId: string | null
-    sessionId: string | null
-  }
+  attribution: RequestAttribution
   routingOutcome: RoutingOutcome
-  compressionOutcome: CompressionOutcome
   credentialInjectionJson: string | null
   redactedInjectedHeaderNames: Set<string>
   body: ProxyBodySnapshot | null
@@ -52,13 +46,12 @@ export function createProxyContext(request: Request): ProxyContext {
     startedAt: Date.now(),
     method,
     url,
-    endpoint: url.pathname,
+    endpoint: canonicalProxyEndpoint(url.pathname),
     defaultUpstream,
     upstream: defaultUpstream,
-    reqHeaders: filterRequestHeaders(request.headers),
+    reqHeaders: forwardableRequestHeaders(request.headers),
     attribution: extractAttribution(request.headers, getAttributionSettings()),
     routingOutcome: emptyRoutingOutcome(),
-    compressionOutcome: emptyCompressionOutcome(),
     credentialInjectionJson: null,
     redactedInjectedHeaderNames: new Set(),
     body: null,
@@ -77,25 +70,27 @@ export async function ensureProxyBody(ctx: ProxyContext) {
   ctx.body ??= await prepareProxyBody(ctx.request, ctx.method)
 }
 
+// Changes a query parameter of the forwarded request, keeping other params
+// (e.g. autoload=false on /props) as the client sent them.
+export function setProxyQueryParam(ctx: ProxyContext, key: string, value: string) {
+  ctx.url.searchParams.set(key, value)
+  ctx.defaultUpstream = inferenceBackend.defaultProxyUpstream(ctx.url.pathname, ctx.url.search)
+  ctx.upstream = ctx.defaultUpstream
+}
+
 export function setAuthContext(ctx: ProxyContext, auth: { keyId: string | null; keyRow: ApiKey | null }) {
   ctx.keyId = auth.keyId
   ctx.keyRow = auth.keyRow
 }
 
 export function applyTransformResultToContext(ctx: ProxyContext, transform: Extract<TransformResult, { ok: true }>) {
-  if (!ctx.body) return
-  ctx.body = applyProxyBodyTransform(ctx.body, transform)
+  ctx.body = applyProxyBodyTransform(ctx.body!, transform)
 }
 
 export function finalizeRoutingAndBody(ctx: ProxyContext) {
-  if (!ctx.body) return
-  if (!ctx.body.hasBody) {
-    ctx.upstream = selectUpstream(ctx.defaultUpstream, ctx.routingOutcome, ctx.endpoint, ctx.url.search)
-    return
-  }
   ctx.upstream = selectUpstream(ctx.defaultUpstream, ctx.routingOutcome, ctx.endpoint, ctx.url.search)
+  if (!ctx.body?.hasBody) return
   applyProxyBodyHeaders(ctx.body, ctx.reqHeaders)
-  restoreProxyBodyContentLength(ctx.body, ctx.request, ctx.reqHeaders)
 }
 
 export function loggedRequestHeaders(ctx: ProxyContext): string {
@@ -110,5 +105,13 @@ export function loggedRequestBody(ctx: ProxyContext): string | null {
 }
 
 export function forwardBody(ctx: ProxyContext): ProxyForwardBody {
-  return ctx.body ? getProxyForwardBody(ctx.body, ctx.request) : undefined
+  return ctx.body ? getProxyForwardBody(ctx.body) : undefined
+}
+
+// llama-dash's own API key header identifies the caller to the proxy only; it
+// must never reach the upstream provider.
+function forwardableRequestHeaders(headers: Headers): Record<string, string> {
+  const out = filterRequestHeaders(headers)
+  deleteGatewayAuthHeaders(out)
+  return out
 }

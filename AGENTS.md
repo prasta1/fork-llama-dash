@@ -50,24 +50,28 @@ src/
     models.$id.tsx          · /models/:id detail (stats, history, config snippet, selector targets)
     requests.index.tsx      · /requests log with filtering, sorting, histogram
     requests.$id.tsx        · /requests/:id detail view
+    usage.tsx               · /usage rolling 24-hour or 7/30/90 UTC-day usage and three configurable breakdowns
     keys.index.tsx          · /keys list + create/revoke/delete
     keys.$id.tsx            · /keys/:id detail (stats, model breakdown, requests)
     attribution.tsx         · /attribution header mapping + client setup examples
     policies.tsx            · /policies model aliases + request limits
-    endpoints.tsx           · /endpoints client connection examples
-    logs.tsx                · /logs raw log viewer
+    connect.tsx             · /connect client connection examples
+    logs.tsx                · /logs raw log viewer (`?q=` pre-fills the search)
     login.tsx               · /login Better Auth username/password + passkey form
   features/               — route-owned UI, one component per file, grouped by feature
     auth/                  · login page
     dashboard/             · dashboard panels + metrics helpers
-    endpoints/             · endpoint examples + copy/highlight helpers
+    connect/               · request-type cards, client chips, model picker; `endpointTypes.ts` maps model capabilities to types, `snippets.ts` is the client availability registry (one `snippets<Type>.ts` per type), `connectSearch.ts` validates `?type&client&model`
     keys/                  · keys list/detail panels and forms
     models/                · models list/detail panels and helpers
     playground/            · playground tabs, rails, and media tools
     attribution/           · attribution settings page + setup examples
     policies/              · routing and request-limit editing panels
-    requests/              · request list/detail pages and payload helpers
-    policies/              · routing, credentials, MCP relays, and context-compression policies
+    requests/              · request list/detail pages, payload helpers, `use-fresh-row-ids.ts` (live-row highlight), `RequestsFilterSidebar`, and `requestsSearch.ts` (/requests search-param type + validator)
+    playground/            · also the Realtime voice tab (`PlaygroundRealtime*.tsx`, hook in `src/lib/use-playground-realtime.ts`, pure audio helpers in `src/lib/realtime-audio.ts`)
+    usage/                 · usage page: period switch, input/output chart, breakdown panels, and route/data loading skeletons
+    policies/              · routing, credentials, and MCP relays (shared `PolicyPanel` shell)
+    system/                · System page: resource tiles, SVG time-series charts, unified-memory bar, components rail + thresholds, compact detail grid (shared `SystemPanel` + `MetaRow`, helpers in `systemMetrics.ts`)
     config/, logs/         · config editor + log viewer feature-local pieces
   components/             — shared UI components reused across features
     Sidebar.tsx             · nav + `g`-leader shortcuts + VRAM-resident readout in footer
@@ -76,20 +80,38 @@ src/
     StatusDot.tsx           · animated status indicator (ok/warn/err/idle)
     StatusCell.tsx          · status code + stream badge
     PageHeader.tsx          · reusable kicker + title + subtitle + actions
-    TopBar.tsx, Tooltip.tsx, ThemeToggle.tsx, CopyableCode.tsx
+    Select.tsx              · base-ui single-value select
+    MultiSelectFilter.tsx   · all-selected-by-default multi-select filter popover (search, all · none, only, per-option counts)
+    ThemeToggle.tsx         · segmented light/dark/system theme control
+    Checkbox.tsx            · native checkbox with animated tick (`CheckMark` for decorative boxes)
+    TextSwap.tsx            · in-place cross-fade for pending button labels
+    ShimmerText.tsx         · `.t-shimmer` sweep for loading labels (keeps `data-text` in sync)
+    NumberPopIn.tsx         · per-digit pop-in when a stat value changes (not on first render)
+    TopBar.tsx, Tooltip.tsx, CopyableCode.tsx
   lib/
     api.ts                — typed client-side fetch wrappers for /api/*
     queries.ts            — TanStack Query hooks (SSE refresh + slow polling fallback, infinite scroll)
+    query-keys.ts         — dependency-light shared query keys and cache prefixes
+    query-client.ts       — per-root QueryClient factory and payload retention policy wiring
+    request-query-data.ts — schema-derived request-list pagination types and page size
+    request-filters.ts    — shared request filter types, key conventions, and live-row matching
     use-admin-events.ts   — EventSource bridge that invalidates query caches from /api/events
     series-color.ts       — accent-derived identity ramp; stable per-entity step assignment
     nav-leader.ts         — `g`-leader pending-state tracker (collision guard + CSS affordance)
     is-typing-target.ts   — shared "is the user typing" guard for global key handlers
-    schemas/              — valibot schemas (single source of truth for API types)
+    use-skeleton-reveal.ts — true once content replaces a skeleton this component showed (drives `.t-reveal`)
+    format.ts             — shared compact-number, version, duration, and rate formatters
+    use-copy-to-clipboard.ts — shared copy hook; "copied" feedback only on successful writes
+    schemas/              — valibot schemas (single source of truth for API types; import per file, no barrel), incl. `playground.ts`
   server/                 — everything that runs in Node, never shipped to client
     auth.ts               — Better Auth dashboard session config + first-user signup guard + passkeys
     config.ts             — env-var loader (INFERENCE_BASE_URL, DATABASE_PATH, …)
     cpu-poller.ts         — samples inference-host CPU counters from procfs
     gpu-poller.ts         — polls nvidia-smi/rocm-smi/system_profiler and combines hardware telemetry
+    system-telemetry.ts   — 10s telemetry tick: 24h in-memory ring (`telemetry-ring.ts`), backend host performance, SSE samples
+    system-events.ts      — in-memory System page event log (startup, threshold crossings, log-queue drops)
+    model-footprints.ts   — measures per-model accelerator-memory growth on lone model loads
+    model-specs.ts        — records weights size, parameter count, and quantization of ready models
     model-watcher.ts      — polls /running every 15s, writes load/unload events
     db/                   — drizzle schema + SQLite init; migrations are applied explicitly with pnpm db:migrate
     proxy/                — /v1/* pass-through: context, handler, auth, body snapshots, transforms, forwarding, usage, queued logging, rate limits
@@ -100,7 +122,7 @@ src/
     metrics.ts            — Prometheus text exporter for /metrics
 drizzle/                  — generated SQL migrations (checked in)
 data/                     — runtime DB lives here (gitignored)
-docker-compose.amd.yaml   — AMD/ROCm compose setup bundling llama-dash + llama-swap
+docker-compose.amd.yaml   — AMD/Vulkan compose setup bundling llama-dash + llama-swap
 docker-compose.nvidia.yaml — NVIDIA/CUDA compose setup bundling llama-dash + llama-swap
 next-plan.md              — feature ideas and prioritization
 ```
@@ -111,22 +133,30 @@ paths (proxy will grow middleware; admin will grow CRUD).
 
 ## How it's wired
 
-- `src/server/proxy/*` — the `/v1/*`, native llama.cpp `/infill`, and llama-swap `/audiocpp/*` pass-through: streaming SSE preserved, proxy context/body snapshots kept isolated, bounded request/response capture for logs, token counts scraped from responses as they fly by, and one queued SQLite row per completed request.
+- `src/server/proxy/upgrade.ts` — WebSocket upgrade dispatcher. srvx and Vite only hand fetch requests to `src/server.ts`, so `prod-server.mjs` and a dev plugin in `vite.config.ts` route Node `upgrade` events for `/v1/realtime` and `/comfyui/*` to the `globalThis.__llamaDashUpgrade` hook it registers. Shared socket plumbing lives in `ws-common.ts`; `ws-passthrough.ts` pipes UI sockets such as ComfyUI's `/comfyui/ws` unchanged (auth and routing rules apply, one row per session).
+- `src/server/proxy/realtime.ts` — `/v1/realtime` WebSocket passthrough. Keys come from headers, the `openai-insecure-api-key.<key>` subprotocol, or `?api_key=` (stripped upstream, never logged). Model checks run on `?model=` before the upgrade, or on the first `session.update` naming a model (earlier frames buffered, 8 MiB / 30 s cap). No subprotocols are forwarded upstream because llama-server selects none. One request row per session, logged on close with summed `response.done` usage and per-type event counts instead of bodies. See [`docs/2026_11_14_realtime_proxy.md`](./docs/2026_11_14_realtime_proxy.md).
+- `src/server/proxy/*` — the `/v1/*` pass-through plus llama-swap's routes outside `/v1` (`/infill`, `/completion`, `/rerank`, `/reranking`, `/props`, versionless `/v/*`, `/sdapi/v1/*`, `/audioapi/v1/*`, `/audiocpp/*`, `/comfyui/*`; see `src/server/proxy-path.ts`). `/v/x` is treated as `/v1/x` for routing rules, logs, usage and metrics but forwarded unchanged. GET routes that name the model in `?model=` (`/props`, `/v1/audio/voices`, `/sdapi/v1/loras`) get the same allow-list, rewrite and alias checks as JSON bodies; other params such as `autoload=false` pass through. GETs through the `/comfyui` and `/audiocpp` UI passthroughs are logged without bodies. Browsers can't send a bearer key, so when API keys exist those UIs need a `passthrough` routing rule; llama.cpp TTS models are served through the standard `/v1/audio/speech` (wav or pcm only, no `speed`; voices are listed in llama-server `/props`, not `/v1/audio/voices`): streaming SSE preserved, proxy context/body snapshots kept isolated, full request/response capture by default with an optional persisted-body limit, token counts scraped from responses as they fly by, and one queued SQLite row per completed request.
 - `src/server/pricing.ts` — startup-cached `models.dev` model pricing used to estimate logged request cost from upstream usage counters.
 - `src/server/admin/*` — the `/api/*` admin surface consumed by the UI, with grouped route modules under `src/server/admin/routes/*` for models, requests, config, keys, aliases, routing, MCP relays, upstream credentials, settings, and system health. JSON GET responses support conditional ETag polling, `/api/events` streams lightweight dashboard events, and `/api/log-events` streams llama-swap logs only while the Logs page is mounted.
 - `src/server/article-extract.ts` — server-side article URL fetcher for the Speech playground. It validates public HTTP(S) URLs, caps HTML fetch size/time, parses readable article text with Readability, and returns editable text for TTS.
-- `src/server/mcp-relay/*` — configured `/mcp-relays/:slug` reverse proxies for coding-agent MCP HTTP transports. Relays require `x-llama-dash-api-key`, the key must allow the relay, stored upstream credentials are injected into outbound headers, responses stream through, and the exchange is logged without exposing provider secrets. Successful relay requests are metadata-only by default; failures keep the normal bounded debug capture policy.
+- `src/server/mcp-relay/*` — configured `/mcp-relays/:slug` reverse proxies for coding-agent MCP HTTP transports. Relays require `x-llama-dash-api-key`, the key must allow the relay, stored upstream credentials are injected into outbound headers, responses stream through, and the exchange is logged without exposing provider secrets. Successful relay requests are metadata-only by default; failures follow the configured capture policy.
 - `src/server/auth.ts` — Better Auth setup for dashboard username/password and passkey sessions; protects UI and `/api/*`, not inference proxy paths (`/v1/*` and `/infill`). Signup is only allowed while no dashboard user exists.
 - `src/server/gpu-poller.ts` — polls inference-host CPU counters plus `nvidia-smi` / `rocm-smi` / `system_profiler` every 10s, caches result in memory, and publishes hardware-change events for live dashboard refresh. AMD APUs use GTT (not VRAM) for actual usable memory; Apple shows unified memory and core count when available.
-- `src/server/model-watcher.ts` — polls the inference backend running-model capability every 15s, diffs state, writes load/unload events to `model_events` table, and publishes model-change events.
+- `src/server/model-watcher.ts` — polls the inference backend running-model capability every 15s, diffs state, writes load/unload events to `model_events` table, and publishes model-change events. A lone load schedules a footprint measurement (`model-footprints.ts`). Each poll also records weights size, parameter count, and quantization once per residency for ready models (`model-specs.ts`), read from llama-server's own `/v1/models` `meta` via `/upstream/<id>/`. Only running models are queried, because that path starts a stopped model. The size covers the main GGUF only, not `--mmproj`.
+- `src/server/system-telemetry.ts` — every 10s, records GPU values from the GPU poller plus inference-host CPU/RAM/swap/load from the backend `hostPerformance()` capability (llama-swap `/api/performance`, falling back to local counters) into a 24h columnar `Float32Array` ring (~0.5 MB, reset on restart). On startup it backfills CPU/RAM from llama-swap's own 1h buffer. Each tick evaluates threshold crossings and publishes a `system.telemetry` SSE event.
 - `src/server/inference/*` — selected inference backend facade plus backend-specific adapters and hints.
 - `src/server/llama-swap/client.ts` — typed client over llama-swap's HTTP API, including v229 `/v1/models` capability metadata and v247 inference-host hardware snapshots.
 - `src/server/db/*` — Drizzle schema, SQLite initialization, and request/model-event indexes for common dashboard query paths. Migrations run at server startup; `pnpm db:migrate` remains available for manual operation.
-- `src/server/request-log-maintenance.ts` — hourly request-log retention cleanup plus manual prune/compact admin actions to keep the SQLite file bounded on high-frequency relay traffic.
+  The request class/ID index supports adjacent inference-request navigation without sorting the request log.
+  Global request numeric sorts have class/value/ID indexes; the class/time index covers chart counts and ordering, and the host index covers distinct filter options. An opt-in disk benchmark lives in `src/server/admin/requests.bench.test.ts`.
+  The key/time index supports key-detail 30-minute statistics; key and model request lists select summary columns without payloads.
+  A partial request timestamp index covers rows retaining headers or bodies, supporting retention selection and clearing.
+- `src/server/request-log-maintenance.ts` — hourly request-log retention cleanup plus manual prune/compact admin actions. Daily usage rollups preserve request history through pruning. Startup backfill runs one UTC day per event-loop turn, persists its cursor, and blocks inference deletion until complete; body and MCP cleanup continue on rollup failures. A persisted high-water cutoff protects partially pruned rollups when retention changes, and completed request logs update existing rollups in the same transaction.
+  Scheduled cleanup logs total and candidate-selection durations and aggregate row counts; manual prune responses remain unchanged.
 - `src/server/metrics.ts` — Prometheus text metrics for proxy requests, tokens, latency window gauges, queue depth/drops, upstream reachability, running models, and GPU gauges at `/metrics`.
-- `Dockerfile`, `prod-server.mjs`, `docker-compose.amd.yaml`, `docker-compose.nvidia.yaml` — production container packaging for llama-dash by itself or bundled with llama-swap. Compose pulls the GHCR image by default; `docker-compose.build.yaml` is the local-build override.
-- `.github/workflows/publish-docker.yml` — publishes multi-platform (`linux/amd64`, `linux/arm64`) GHCR images from `main` and version tags.
-- `src/routes/*` — thin TanStack Start route entrypoints for `/`, `/login`, `/models`, `/models/:id`, `/requests`, `/logs`, `/system`, `/playground`, `/config`, `/settings`, `/keys`, `/keys/:id`, `/attribution`, `/policies`, `/endpoints`.
+- `Dockerfile`, `prod-server.mjs`, `docker-compose.amd.yaml`, `docker-compose.nvidia.yaml` — production container packaging for llama-dash by itself or bundled with llama-swap. Compose pulls the GHCR image by default; `docker-compose.build.yaml` is the local-build override. On SIGTERM/SIGINT, `prod-server.mjs` closes the HTTP server (open streams are cut after `SERVER_SHUTDOWN_TIMEOUT` seconds, default 5), awaits the `globalThis.__llamaDashShutdown` hook from `src/server.ts` (waits up to 1s for cut proxy streams to queue their rows, then flushes the request-log queue), and exits. srvx's built-in shutdown is off because background pollers would keep Node alive. WebSocket sessions are not logged on shutdown.
+- `.github/workflows/publish-docker.yml` — publishes multi-platform (`linux/amd64`, `linux/arm64`) GHCR images from `main` and version tags. The Dockerfile's `build` stage runs on the runner's native platform (`--platform=$BUILDPLATFORM`) because `dist/` is platform-independent; only the production `deps` install runs per target, under QEMU for arm64.
+- `src/routes/*` — thin TanStack Start route entrypoints for `/`, `/login`, `/models`, `/models/:id`, `/requests`, `/logs`, `/system`, `/playground`, `/config`, `/settings`, `/keys`, `/keys/:id`, `/attribution`, `/policies`, `/connect`.
 - `src/features/*` — feature-local page components and helpers grouped by route area (`dashboard`, `requests`, `keys`, `models`, `playground`, etc.).
 - `src/lib/queries.ts` — TanStack Query hooks with SSE-driven cache invalidation for request, model, GPU, and system changes plus slow ETag polling fallback.
 
@@ -135,11 +165,15 @@ paths (proxy will grow middleware; admin will grow CRUD).
 1. TanStack Start app on `:5173`.
 2. SQLite (`data/dash.db`) + Drizzle. Runtime tables plus query indexes for common
    request/model-event lookups: `requests` (per-call
-   metadata + optional bodies/headers), `model_events` (load/unload
-   event-sourced timeline), `api_keys` (hashed keys + rate limits + ACLs +
+   metadata + optional bodies/headers), `request_daily_stats` (per UTC day ×
+   model × client × key × status class × routing action × client host × end
+   user usage rollup that outlives request-log retention; sessions are not
+   rolled up), `model_events` (load/unload
+   event-sourced timeline), `model_footprints` (last observed accelerator-memory
+   growth per model, measured only when a model loads alone), `model_specs` (last
+   reported weights size, parameter count, and quantization per model), `api_keys` (hashed keys + rate limits + ACLs +
    system prompt + MCP relay allow-lists), `model_aliases` (global model name mapping),
-    `routing_rules` (ordered request routing rules), `context_compression_policies`
-   (ordered Headroom compression policy matchers), `upstream_credentials`
+    `routing_rules` (ordered request routing rules), `upstream_credentials`
    (encrypted direct-upstream bearer credentials), `mcp_relays` (configured
    MCP reverse proxies with credential bindings), `settings` (key-value
    config like request limits and attribution header mapping), and Better Auth's
@@ -158,6 +192,13 @@ paths (proxy will grow middleware; admin will grow CRUD).
    `usage.prompt_tokens`/`completion_tokens`) and Anthropic (`/v1/messages`,
    `/v1/messages/count_tokens`, nested `message.usage` with
    `input_tokens`/`output_tokens`, `message_stop` stream terminator) shapes.
+   Numeric upstream prefill/decode timings are extracted from streaming events
+   and complete bounded non-streaming JSON responses and stored separately from
+   captured bodies. Legacy rows fall back to parsing retained response bodies.
+   Non-streaming JSON exceeding the 256 KiB scan limit cannot supply timings.
+   Streaming inference requests also store proxy-observed time to first meaningful
+   output and the span between first and last output deltas as nullable integers,
+   independent of body capture. These are not upstream prefill/decode timings.
 4. Inference backend facade (`src/server/inference/*`). The selected singleton
    backend currently supports `llama-swap` only and normalizes model list,
    running-model state, health, proxy upstream selection, lifecycle actions,
@@ -167,21 +208,28 @@ paths (proxy will grow middleware; admin will grow CRUD).
    structured `501` and UI routes should hide links or show direct-navigation
    fallbacks. See [`docs/2026_05_03_inference_backends.md`](./docs/2026_05_03_inference_backends.md).
 5. Admin API:
-   Dashboard auth, when enabled, gates all `/api/*` routes below except `/api/auth/*`.
+   Dashboard auth, when enabled, gates all `/api/*` routes below except `/api/auth/*`, `/api/login-meta`, and `/api/gpu` (public so Home Assistant can poll it).
    `/api/auth/*` is handled by Better Auth for first-user signup, username/password and passkey sign-in, session lookup, and sign-out.
-   - `/api/models` — list models (merged with running state + peer info)
-   - `/api/models/:id` — model detail (stats, events, recent requests, config snippet, key breakdown)
+    - `/api/models` — list models (merged with running state, peer info, and local `cmd` sampling defaults)
+   - `/api/models/:id` — model detail (stats, events, recent requests, config snippet, key breakdown, last recorded weights specs)
    - `/api/models/:id/load`, `/api/models/:id/unload`, `/api/models/unload`
-   - `/api/requests` — cursor-paginated list
+   - `/api/models/pause`, `/api/models/resume` — llama-swap v268+ pause (unload all, reject inference); state follows llama-swap's `/api/events` `pauseChanged` messages and is reported as `paused` on `/api/health`
+   - `/api/models/:id/reasoning-effort` — llama-server `/props` reasoning effort levels; `null` unless the model is running, so it never triggers a load
+   - `/api/requests` — cursor-paginated list with server-side filters, global sorting with sort-value/ID cursors, URL-backed timeframe presets and fixed local-time custom ranges, and matching MCP hidden count (omitted when skipped); `/api/requests/filter-options` supplies model, key, host, and system-key choices; `/api/requests/filter-counts` returns per-option request counts for the current time range. Model, key, host, and routing filters take inclusions as `name` and exclusions as `name_not`; a lone empty `name` selects nothing
+   - `/api/requests/count` — separate count of all matches for the active filters/timeframe, excluding pagination and sorting
    - `/api/requests/stats` — req/s, tok/s, p50, error rate + sparklines
-   - `/api/requests/histogram` — bucketed req/s histogram
-   - `/api/requests/:id` — detail with adjacent navigation
+   - `/api/requests/histogram` — filtered, timeframe-aware request histogram (at most 240 epoch-aligned buckets; interval selections narrow the table)
+   - `/api/requests/:id/metadata`, `/api/requests/:id/payloads` — independently loaded detail metadata (with adjacent navigation) and captured headers/bodies; metadata excludes payload columns at the SQL level. There is no bare `/api/requests/:id` route.
+   - `/api/usage?days=1|7|30|90` — rolling 24-hour usage or the last N UTC days vs the preceding window, with totals, per-day series, and configured breakdowns
+   - `/api/usage/summary` — generated-token totals for rolling 24h/today/7d/30d with comparison windows and sparkline series
    - `/api/health` — upstream reachability, version, latency
     - `/api/model-timeline` — load/unload events for timeline viz
+    - `/api/model-activity?window=` — per-model inference request counts, error counts, and 240 time-bucketed ticks for the dashboard Models panel
     - `/api/events` — lightweight llama-dash dashboard invalidation/data events
     - `/api/log-events` — llama-swap log SSE stream used only by the Logs page
     - `/api/gpu` — cached container CPU and GPU stats (VRAM, utilization, temp, power)
-   - `/api/system` — runtime, update status, DB, proxy, log queue, and poller status with GPU device details
+   - `/api/system` — runtime, update status, `models.dev` pricing catalog status, DB, proxy, log queue, and poller status with GPU device details
+   - `/api/system/telemetry?range=5m|15m|1h|6h|24h` — telemetry series (≤360 points, mean or max downsampling), latest host sample (per-core CPU, load, memory, page cache, llama-dash process), model-load bands, and last-hour System events
    - `/api/system/request-logs/prune`, `/api/system/database/compact` — manual request-log retention and SQLite compaction actions
    - `/api/playground/article-extract` — fetch and Readability-parse an article URL into clean text for Speech playground TTS
    - `/api/config` — read/save llama-swap config with schema validation enforced before writes
@@ -193,6 +241,8 @@ paths (proxy will grow middleware; admin will grow CRUD).
     - `/api/upstream-credentials` — encrypted bearer credential vault for direct upstream routing and MCP relays
     - `/api/mcp-relays` — CRUD for configured remote MCP relay endpoints
     - `/api/settings/attribution` — GET/PATCH header mappings for client/end-user/session capture
+    - `/api/settings/system-thresholds` — GET/PATCH System page thresholds (GPU temp, GPU memory, RAM, 5m CPU, dropped log rows)
+    - `/api/settings/usage` — GET/PATCH which dimension each Usage page breakdown panel shows
    - `/api/settings/request-limits` — GET/PATCH global request size limits
 6. `/metrics` — Prometheus text exporter with low-cardinality request, token,
    credential injection success/failure, latency-window, queue, upstream,
@@ -204,21 +254,54 @@ paths (proxy will grow middleware; admin will grow CRUD).
 8. Model watcher: polls the selected backend's running-model capability every
    15s, diffs against known state, inserts `load`/`unload` events into SQLite,
    and publishes model-change dashboard events.
-9. UI views: Login (Better Auth username/password + passkey form), Dashboard (stats, timeline, running models, upstream+GPU,
-    recent requests), Models (list + load/unload + capability badges + llama-swap selector routing + per-model detail),
-    Requests (filtered/sorted log + histogram + detail), Logs, System (runtime,
-    update status, DB, proxy, queue, and GPU poller/device status), Playground
-    (chat plus request/response/timing/events/curl inspector tabs; speech TTS
-    with plain text or paragraph-chunked server-extracted article URLs and waveform playback;
-    image and transcription testing; timing sidebar shows TTFT, prefill,
+9. UI views: Login (Better Auth username/password + passkey form), Dashboard (stats, a merged Models panel with a local group and one combined peer group, 15m/1h/6h/24h residency tracks, per-request ticks, traffic-derived peer health, and hover unload/logs actions, upstream+GPU,
+    recent requests), Models (list + load/unload + pause/resume inference with a top-bar paused indicator + capability badges + llama-swap selector routing + per-model detail),
+    Requests (filtered/sorted log + histogram + detail), Logs, System (CPU/GPU/GPU-memory/RAM
+    tiles with threshold meters and sparklines, utilization and thermals/power charts with
+    model-load bands, a `?range=` picker of 5m–24h, a unified-memory bar split by
+    measured model footprints, a components rail with editable
+    thresholds, and a compact grid of control bus, backend capabilities, events, inference host,
+    CPU cores, and runtime/database), Playground
+    (every tab docks the shared `PlaygroundComposer` card at the bottom: input on top, one toolbar row
+    of setting chips, meta and a run/stop button, ⌘↵ runs (chat also ↵), Esc stops;
+    chat plus request/response/timing/events/curl inspector tabs; speech TTS
+    with a Text/Article toggle, voice and format chips, and a bottom-anchored
+    feed of preview, pending and article cards (chunk bar; finished chunks play while the rest render);
+    image generation with a size chip and a bottom-anchored feed; transcription with lang/output chips,
+    a drop-anywhere file slot and microphone recording; a Realtime voice tab over `/v1/realtime` (push-to-talk or hands-free VAD, 16 kHz PCM16 in, gapless 24 kHz playback, per-turn WAV replay);
+     config-derived sampling defaults and one Reasoning select for mode and effort on local chat models;
+     effort levels are available when the running model reports them. The timing sidebar shows TTFT, prefill,
     decode, and stream-close when upstream llama.cpp timing metadata is present), Config editor with explicit
     validate action plus pre-save schema validation, Settings (appearance controls
     and global proxy/privacy/retention defaults), API Keys (list +
     per-key detail), Attribution (header mapping + client setup examples),
     Policies (request limits + persisted routing rule editor with rewrite,
     reject, auth passthrough, direct upstream target controls, credential vault
-    with dependency warnings, and MCP relay management with Claude Code snippets), Endpoints (connection examples for curl, Python, TS,
-    Home Assistant, Claude Code, opencode, Continue, Open WebUI).
+    with dependency warnings, and MCP relay management with Claude Code snippets), Connect (request-type cards for text, image, speech,
+    transcribe, realtime, and embeddings, each listing the models whose capability metadata supports it;
+    client chips for curl, Python, TS, Claude Code, opencode, and Home Assistant, dashed and disabled
+    where a client has no example for the type; a model picker filtered to the type; selection
+    persisted in `?type=&client=&model=`).
+    Request details reuse list/recent summaries as observer-only placeholders
+    while payloads load. Request-list hover and keyboard selection prefetch after
+    a short intent delay; prefetch and detail fetching share `requestQueryOptions()`.
+    Request detail metadata and payload state remain separate props; feature-local
+    `RequestPayloadsPanel` owns loading/error/ready presentation, with shared memoized
+    payload analysis for the panel, metadata rail, curl, and export actions.
+    Browser navigation reuses authenticated shell context for at most 30 seconds
+    (never beyond session expiry), with immediate pending feedback on authenticated pathname changes.
+    The mounted shell uses the destination route's pending component while root
+    session checks run. Request detail uses the full detail skeleton during both
+    navigation and initial metadata loading; the generic fallback is also a full-page skeleton.
+    Request SSE viewers virtualize streams over 100 events with measured row
+    heights; small event lists remain directly rendered and full-body copy/export is preserved.
+    `RequestTextView` also chunks individual long lines into at most 1,024 UTF-16
+    code units without splitting surrogate pairs. JSON/raw bodies, large SSE events,
+    and expanded assembled text use measured virtual rows; oversized logical lines
+    render as plain text to bound highlighting work. Full-body copy/export uses the
+    original payload, and closed assembled-text panels do not mount their body.
+    Session resolution is deduplicated within each server request (never across
+    callers); the React Query client is scoped to the root instance, not an SSR singleton.
 10. API key auth + rate limiting. Keys are SHA-256 hashed at rest,
    shown once on creation. When keys exist in DB, proxy requires
    `Authorization: Bearer sk-...`. Per-key RPM/TPM token-bucket rate
@@ -246,6 +329,10 @@ paths (proxy will grow middleware; admin will grow CRUD).
    Anthropic/Claude Code passthrough is configured explicitly with routing rules,
    typically matching `/v1/messages` and `/v1/messages/count_tokens` with
    `continue` + `passthrough` auth and preserved client `Authorization`.
+   Proxy key resolution checks `x-llama-dash-api-key` / `x-llama-dash-key`
+   before `Authorization: Bearer`, so passthrough clients can identify their
+   llama-dash key (request attribution, stored credentials) while the upstream
+   owns `Authorization`. Gateway key headers are stripped before forwarding.
 11. Proxy transform pipeline (`src/server/proxy/transforms.ts`). Intercepts
    POST `/v1/*` requests between auth and forwarding. Parses body once when
    needed, applies transforms in order, re-serializes only if mutated:
@@ -264,6 +351,11 @@ paths (proxy will grow middleware; admin will grow CRUD).
    rules only trigger such a pre-enforcement read once the caller is authenticated
    (or the proxy runs open), so unauthenticated requests are still rejected without
    buffering a body.
+   Multipart bodies (audio transcription uploads) are buffered within the same
+   10 MiB limit; `model` and `stream` are read from their text parts
+   (`src/server/proxy/multipart.ts`) so routing, allow-lists, aliases, and
+   logging see the model. The original bytes are forwarded unchanged unless the
+   model is rewritten, in which case only that value is replaced.
    In-memory caches for aliases and settings, invalidated on admin writes.
    System-prompt injection branches
    by endpoint: `/v1/chat/completions` prepends a `system` message to
@@ -271,12 +363,24 @@ paths (proxy will grow middleware; admin will grow CRUD).
    (string or content-block array, preserved shape).
 12. Request logs persist routing and attribution context. Request detail shows
       matched routing rule/action/auth mode plus client, end-user, and session metadata.
-    Request list supports routing, attribution, and client-host filters, and session IDs
-    deep-link back into the filtered request log. Request/response body capture is
-    bounded, with full recent bodies kept only in a byte-budget in-memory LRU.
+    Client attribution recognizes Claude Code's `claude-cli/` user agent for new requests;
+    existing unattributed request rows and rollups are not retroactively reclassified.
+    Inference rows have a two-day minimum retention for exact rolling 24-hour usage and
+    its preceding comparison; separately configured payload retention is unchanged.
+    The request page defaults to the last 3 hours; its picker also offers other rolling presets, explicit all-history links, and custom local-time ranges in a unified Base UI popover with a DayPicker range calendar, compact date/time fields, keyboard preset navigation, and timezone tooltip. Custom edits stay in the draft until Apply; future/expired days, daylight-saving gaps and reversed ranges are rejected. Today/Yesterday resolve in the browser zone before API serialization.
+    The request histogram selects absolute intervals, including disjoint selections;
+    `/api/requests` applies these and all request-list filters before cursor pagination; live cache updates honor the same filters. Sorting applies across retained history with stable sort-value/ID cursors. The virtualized list loads pages incrementally, while a separate live count reports all matches.
+    Request list supports routing, attribution, and client-host filters. Model, key, host, and routing
+    use the shared `MultiSelectFilter`: every option starts checked (filter off, nothing in the URL, so
+    later options are included), with all · none links, an `only` row action, and per-option counts.
+    A partial selection is stored as the smaller side: `?key_not=` while half or fewer are unchecked,
+    `?key=` otherwise (an empty `?key=` list means none). Legacy `?key=`/`?routing=routed` URLs still
+    parse. Session IDs
+    deep-link back into the filtered request log. Request/response bodies are stored
+    in full by default, with an optional byte limit and a byte-budget recent-body LRU.
     Request rows are classified as `inference` or `mcp_relay`; successful MCP relay
-    rows are metadata-only by default, while relay failures keep bounded body/header
-    snippets for debugging. Hourly retention pruning removes old inference rows,
+    rows are metadata-only by default, while relay failures follow the capture settings.
+    Hourly retention pruning removes old inference rows,
     short-lived successful relay rows, longer-lived relay failures, and stale body/header
     text. The Settings page also exposes immediate prune and SQLite compaction actions.
 13. Admin JSON GET responses support conditional ETag polling. The admin dispatcher
@@ -288,6 +392,23 @@ paths (proxy will grow middleware; admin will grow CRUD).
     request summaries so list/recent caches update without refetching models.
     The raw llama-swap log stream is split onto `/api/log-events` and is only
     subscribed while the Logs page is mounted.
+    The Logs viewer reads per-line RFC3339/RFC3339Nano wall-clock prefixes
+    (`logTimeFormat: rfc3339nano` in llama-swap). Each source's first batch is
+    conservatively treated as history and shows `—` without an embedded timestamp;
+    subsequent untimestamped batches use browser receipt time, identified in the
+    tooltip. If a source has no history, its first live batch also remains untimed.
+    Reconnects replace the previous stream and reset this tracking. Raw model output
+    is not timestamped by `logTimeFormat`.
+    JSON serialization and native SHA-256 validators are created together;
+    conditional dispatch never rereads/rebuilds the response body. Captured payloads
+    use `no-store` and skip ETags.
+    Request list/detail fetches use high browser fetch priority; speculative
+    metadata and telemetry use low priority. Query abort signals reach fetch.
+    The parsed validator LRU is capped at 128 entries / 4 MiB serialized text /
+    five minutes. Inactive payload retention is capped at eight entries / 16 MiB
+    string budget and one minute (active viewers are never evicted). SSE resync
+    targets live queries, not completed request metadata/payloads; live list
+    insertion rebalances bounded pages and preserves cursors.
 14. System update checks use the GitHub `main` branch head commit with a short in-memory cache and
     surface current/available/error state in the System runtime panel.
 15. Feature-local UI structure under `src/features/*`. Route files are thin
@@ -300,10 +421,11 @@ paths (proxy will grow middleware; admin will grow CRUD).
   Config matches the old Prettier style: 2-space indent, single quotes, no
   semicolons, trailing commas. `src/styles.css` is excluded because Biome's
   CSS parser rejects Tailwind v4 directives (`@plugin`, `@theme`).
-- **Typecheck**: [tsgo](https://github.com/microsoft/typescript-go) via
-  `@typescript/native-preview`. It's faster than `tsc` and is the default
-  typechecker for this repo. Don't add `tsc` back. Note: tsgo rejects
-  `baseUrl` in tsconfig — use `paths` with root-relative entries.
+- **Typecheck**: TypeScript 7 `tsc`, the native Go compiler
+  ([typescript-go](https://github.com/microsoft/typescript-go)). Don't add
+  `@typescript/native-preview` / `tsgo` back; TS 7 replaced it. TS 7 has no
+  JS compiler API, so tooling that needs `require('typescript')` won't work.
+  TS 7 rejects `baseUrl` in tsconfig — use `paths` with root-relative entries.
 - **Package manager**: pnpm only. Don't commit `npm`/`yarn` lockfiles.
 - **ORM**: Drizzle (`drizzle-orm` + `drizzle-kit`) over better-sqlite3.
   Migrations live in `drizzle/`. Generate with `pnpm db:generate`, apply
@@ -434,7 +556,8 @@ Format: `{prefix}_{ulid}`, e.g. `req_01J5A3KWGF9QXRZ0N1BVCH6YPM`.
 | ApiKey      | `key`  |
 | ModelAlias  | `mal`  |
 | McpRelay    | `mrl`  |
-| ContextCompressionPolicy | `ccp` |
+| ModelFootprint | `mfp` |
+| ModelSpecs  | `msp`  |
 
 When adding a new table, pick a short (2–4 char) lowercase prefix, add it
 to the table above, and generate the ID at insert time via `ulidx`:
@@ -525,11 +648,16 @@ sort lexicographically by creation time).
 - `POST /v1/*` — forward OpenAI / Anthropic calls unchanged (after our middleware)
 - `POST /infill` — forward native llama.cpp FIM requests unchanged (after the same auth and routing middleware)
 - `/audiocpp/*` — forward llama-swap's audio.cpp UI and API passthrough unchanged (after the same auth and routing middleware)
+- `/comfyui/*` (incl. the `/comfyui/ws` WebSocket) — ComfyUI UI and API passthrough
+- `POST /completion`, `/rerank`, `/reranking`, `GET /props?model=` (honours `autoload=false`), versionless `/v/*` aliases (llama-swap strips `/v`), and the Automatic1111 `/sdapi/v1/{txt2img,img2img,loras}` image API
 - `GET /running` — which models are currently loaded
 - `POST /models/unload` — unload a model
 - `GET /upstream/:model_id/*` — proxy directly to a specific llama-server (useful for `/metrics`)
 - `GET /logs/stream`, `/logs/stream/proxy`, `/logs/stream/upstream`, `/logs/stream/{model_id}` — SSE log streams
 - `GET /health`
+- `GET /upstream/:model_id/props` — only for running models; read for `chat_template_caps.reasoning_effort_levels`
+- `POST /api/models/pause`, `POST /api/models/resume`, `GET /api/events` (`pauseChanged`) — inference pause (v268+)
+- `/v1/realtime` — WebSocket; llama-swap routes by `?model=` or the first `session.update` (v270+)
 - `GET /v1/models` — OpenAI-format list including peers and v229 capability metadata
 - Hot reload: editing `config.yaml` when llama-swap runs with `-watch-config` triggers the stat-poll watcher; SIGHUP reload is also supported by llama-swap.
 
@@ -602,7 +730,7 @@ reporting a task complete:
 ```bash
 pnpm lint:fix       # biome lint --write .
 pnpm format:fix     # biome format --write .
-pnpm typecheck      # tsgo --noEmit
+pnpm typecheck      # tsc --noEmit (TypeScript 7)
 ```
 
 If any of them emit errors that aren't auto-fixable, fix them before

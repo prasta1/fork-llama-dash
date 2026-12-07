@@ -9,6 +9,7 @@ import {
   loggedRequestHeaders,
   prepareBodyForRoutingIfNeeded,
   setAuthContext,
+  setProxyQueryParam,
   type ProxyContext,
 } from './context.ts'
 import { toErrorBody } from './errors.ts'
@@ -16,10 +17,14 @@ import { forwardUpstreamAndLog, nullUsage, writeProxyLog } from './forward.ts'
 import { resolveProxyRouting, shouldPreserveAuthorization } from './routing.ts'
 import { applyTransforms, routingOutcomeFromDecision } from './transforms.ts'
 import { applyCredentialInjection, auditToJson } from './credential-placeholders.ts'
-import { applyContextCompression } from './context-compression.ts'
 import { config } from '../config.ts'
+import { errorMessage } from '../error-message.ts'
 
 const HARD_BODY_CAP = 20 * 1024 * 1024
+
+// llama-swap GET routes that pick the model from ?model= instead of a body
+// (modelGetRoutes in llama-swap; /v1/realtime has its own WebSocket handler).
+const QUERY_MODEL_ENDPOINTS = new Set(['/props', '/v1/audio/voices', '/sdapi/v1/loras'])
 
 export async function handleProxyRequest(request: Request): Promise<Response> {
   const ctx = createProxyContext(request)
@@ -40,15 +45,16 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
     return rejectBodyTooLarge(ctx, err)
   }
 
-  // Single ordered, first-match-wins routing pass with the resolved key. The
-  // matched rule's auth mode then governs whether a valid key is required.
+  const queryModel = queryModelOf(ctx)
+
+  // Matched rule's auth mode decides whether a valid key is required.
   const routingDecision = resolveProxyRouting(
     ctx.endpoint,
-    ctx.body?.parsedBody ?? null,
+    ctx.body?.parsedBody ?? (queryModel ? { model: queryModel } : null),
     resolvedKeyId,
     request.headers,
   )
-  ctx.routingOutcome = routingOutcomeFromDecision(routingDecision, ctx.body?.reqModel ?? null)
+  ctx.routingOutcome = routingOutcomeFromDecision(routingDecision, ctx.body?.reqModel ?? queryModel)
 
   const authResult = enforceAuth(keyResolution, routingDecision.authMode)
   if (!authResult.ok) {
@@ -56,24 +62,12 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
     if (authResult.retryAfterMs) {
       headers.set('retry-after', String(Math.ceil(authResult.retryAfterMs / 1000)))
     }
-    writeProxyLog({
-      startedAt: ctx.startedAt,
+    logRejection(ctx, {
       status: authResult.status,
-      method: ctx.method,
-      endpoint: ctx.endpoint,
-      usage: nullUsage(ctx.body?.reqModel),
-      streamed: false,
       error: authResult.body.error.message,
-      reqHeaders: loggedRequestHeaders(ctx),
       reqBody: null,
-      resHeaders: null,
       resBody: JSON.stringify(toErrorBody(ctx.endpoint, authResult.body)),
       keyId: null,
-      reqModel: ctx.body?.reqModel ?? null,
-      attribution: ctx.attribution,
-      routing: ctx.routingOutcome,
-      credentialInjectionJson: ctx.credentialInjectionJson,
-      compression: ctx.compressionOutcome,
     })
     return new Response(JSON.stringify(toErrorBody(ctx.endpoint, authResult.body)), {
       status: authResult.status,
@@ -88,8 +82,31 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
     return rejectBodyTooLarge(ctx, err)
   }
 
+  // Same model checks as a JSON body: rewrite rules, the key's allow-list, aliases.
+  if (queryModel) {
+    const transformResult = applyTransforms(
+      { model: queryModel },
+      { keyRow: ctx.keyRow, endpoint: ctx.endpoint, method: ctx.method, routingDecision },
+    )
+    ctx.routingOutcome = transformResult.routing
+    if (!transformResult.ok) {
+      logRejection(ctx, {
+        status: transformResult.status,
+        error: transformResult.body.error.message,
+        reqBody: null,
+        resBody: JSON.stringify(transformResult.body),
+        keyId: ctx.keyId,
+      })
+      return Response.json(transformResult.body, { status: transformResult.status })
+    }
+    const resolvedModel = transformResult.body?.model
+    if (typeof resolvedModel === 'string' && resolvedModel !== queryModel) {
+      setProxyQueryParam(ctx, 'model', resolvedModel)
+    }
+  }
+
   if (ctx.body?.hasBody) {
-    if (ctx.body.parsedBody && !ctx.body.isMultipart) {
+    if (ctx.body.parsedBody) {
       const transformResult = applyTransforms(ctx.body.parsedBody, {
         keyRow: ctx.keyRow,
         endpoint: ctx.endpoint,
@@ -98,38 +115,16 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
       })
       ctx.routingOutcome = transformResult.routing
       if (!transformResult.ok) {
-        writeProxyLog({
-          startedAt: ctx.startedAt,
+        logRejection(ctx, {
           status: transformResult.status,
-          method: ctx.method,
-          endpoint: ctx.endpoint,
-          usage: nullUsage(ctx.body.reqModel),
-          streamed: false,
           error: transformResult.body.error.message,
-          reqHeaders: loggedRequestHeaders(ctx),
           reqBody: loggedRequestBody(ctx),
-          resHeaders: null,
           resBody: JSON.stringify(transformResult.body),
           keyId: ctx.keyId,
-          reqModel: ctx.body.reqModel,
-          attribution: ctx.attribution,
-          routing: ctx.routingOutcome,
-          credentialInjectionJson: ctx.credentialInjectionJson,
-          compression: ctx.compressionOutcome,
         })
         return Response.json(toErrorBody(ctx.endpoint, transformResult.body), { status: transformResult.status })
       }
       applyTransformResultToContext(ctx, transformResult)
-      if (transformResult.body) {
-        const compression = await applyContextCompression({
-          body: transformResult.body,
-          endpoint: ctx.endpoint,
-          keyId: ctx.keyId,
-        })
-        ctx.compressionOutcome = compression.outcome
-        if (compression.mutated)
-          applyTransformResultToContext(ctx, { ...transformResult, body: compression.body, mutated: true })
-      }
     }
   }
 
@@ -146,23 +141,12 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
         type: 'credential_key_required',
       },
     }
-    writeProxyLog({
-      startedAt: ctx.startedAt,
+    logRejection(ctx, {
       status: 401,
-      method: ctx.method,
-      endpoint: ctx.endpoint,
-      usage: nullUsage(ctx.body?.reqModel),
-      streamed: false,
       error: body.error.message,
-      reqHeaders: loggedRequestHeaders(ctx),
       reqBody: loggedRequestBody(ctx),
-      resHeaders: null,
       resBody: JSON.stringify(toErrorBody(ctx.endpoint, body)),
       keyId: null,
-      reqModel: ctx.body?.reqModel ?? null,
-      attribution: ctx.attribution,
-      routing: ctx.routingOutcome,
-      compression: ctx.compressionOutcome,
     })
     return Response.json(toErrorBody(ctx.endpoint, body), { status: 401 })
   }
@@ -175,24 +159,12 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
   ctx.credentialInjectionJson = auditToJson(credentialInjection.audit)
   ctx.redactedInjectedHeaderNames = credentialInjection.redactedHeaderNames
   if (!credentialInjection.ok) {
-    writeProxyLog({
-      startedAt: ctx.startedAt,
+    logRejection(ctx, {
       status: credentialInjection.status,
-      method: ctx.method,
-      endpoint: ctx.endpoint,
-      usage: nullUsage(ctx.body?.reqModel),
-      streamed: false,
       error: credentialInjection.message,
-      reqHeaders: loggedRequestHeaders(ctx),
       reqBody: loggedRequestBody(ctx),
-      resHeaders: null,
       resBody: null,
       keyId: ctx.keyId,
-      reqModel: ctx.body?.reqModel ?? null,
-      attribution: ctx.attribution,
-      routing: ctx.routingOutcome,
-      credentialInjectionJson: ctx.credentialInjectionJson,
-      compression: ctx.compressionOutcome,
     })
     return Response.json(
       toErrorBody(ctx.endpoint, {
@@ -212,7 +184,7 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
     hasBody: ctx.body?.hasBody ?? false,
     startedAt: ctx.startedAt,
     endpoint: ctx.endpoint,
-    reqModel: ctx.body?.reqModel ?? null,
+    reqModel: requestedModel(ctx),
     reqHeadersJson,
     reqBody,
     keyId: ctx.keyId,
@@ -220,28 +192,16 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
     attribution: ctx.attribution,
     routing: ctx.routingOutcome,
     credentialInjectionJson: ctx.credentialInjectionJson,
-    compression: ctx.compressionOutcome,
   })
 
   if ('upstreamError' in forwardedResponse) {
-    writeProxyLog({
-      startedAt: ctx.startedAt,
+    logRejection(ctx, {
       status: 502,
-      method: ctx.method,
-      endpoint: ctx.endpoint,
-      usage: nullUsage(ctx.body?.reqModel),
-      streamed: false,
       error: forwardedResponse.upstreamError,
       reqHeaders: reqHeadersJson,
       reqBody,
-      resHeaders: null,
       resBody: null,
       keyId: ctx.keyId,
-      reqModel: ctx.body?.reqModel ?? null,
-      attribution: ctx.attribution,
-      routing: ctx.routingOutcome,
-      credentialInjectionJson: ctx.credentialInjectionJson,
-      compression: ctx.compressionOutcome,
     })
     return Response.json(
       toErrorBody(ctx.endpoint, {
@@ -254,31 +214,61 @@ export async function handleProxyRequest(request: Request): Promise<Response> {
   return forwardedResponse
 }
 
+// Logs a request the proxy answered itself without a successful upstream exchange.
+function logRejection(
+  ctx: ProxyContext,
+  input: {
+    status: number
+    error: string
+    reqHeaders?: string
+    reqBody: string | null
+    resBody: string | null
+    keyId: string | null
+  },
+) {
+  const reqModel = requestedModel(ctx)
+  writeProxyLog({
+    startedAt: ctx.startedAt,
+    status: input.status,
+    method: ctx.method,
+    endpoint: ctx.endpoint,
+    usage: nullUsage(reqModel),
+    streamed: false,
+    error: input.error,
+    reqHeaders: input.reqHeaders ?? loggedRequestHeaders(ctx),
+    reqBody: input.reqBody,
+    resHeaders: null,
+    resBody: input.resBody,
+    keyId: input.keyId,
+    reqModel,
+    attribution: ctx.attribution,
+    routing: ctx.routingOutcome,
+    credentialInjectionJson: ctx.credentialInjectionJson,
+  })
+}
+
+function queryModelOf(ctx: ProxyContext): string | null {
+  return QUERY_MODEL_ENDPOINTS.has(ctx.endpoint) ? ctx.url.searchParams.get('model') || null : null
+}
+
+// The model a request names, from its JSON body or, on GET routes, ?model=.
+function requestedModel(ctx: ProxyContext): string | null {
+  return ctx.body?.reqModel ?? queryModelOf(ctx)
+}
+
 function usesStoredCredentials(ctx: ProxyContext): boolean {
   return Boolean(ctx.routingOutcome.targetCredentialId) || ctx.routingOutcome.credentialBindings.length > 0
 }
 
 function rejectBodyTooLarge(ctx: ProxyContext, err: unknown): Response {
-  const message = err instanceof Error ? err.message : String(err)
+  const message = errorMessage(err)
   const body = { error: { message, type: 'request_too_large' } }
-  writeProxyLog({
-    startedAt: ctx.startedAt,
+  logRejection(ctx, {
     status: 413,
-    method: ctx.method,
-    endpoint: ctx.endpoint,
-    usage: nullUsage(),
-    streamed: false,
     error: message,
-    reqHeaders: loggedRequestHeaders(ctx),
     reqBody: null,
-    resHeaders: null,
     resBody: JSON.stringify(toErrorBody(ctx.endpoint, body)),
     keyId: null,
-    reqModel: ctx.body?.reqModel ?? null,
-    attribution: ctx.attribution,
-    routing: ctx.routingOutcome,
-    credentialInjectionJson: ctx.credentialInjectionJson,
-    compression: ctx.compressionOutcome,
   })
   return Response.json(toErrorBody(ctx.endpoint, body), { status: 413 })
 }

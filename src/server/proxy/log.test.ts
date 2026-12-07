@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const settingsMock = vi.hoisted(() => ({
-  maxBytes: 32 * 1024,
+  maxBytes: (32 * 1024) as number | null,
   mcpRelayPersistSuccessBodies: false,
 }))
 
@@ -14,8 +14,11 @@ const inserts = vi.hoisted(() => ({ values: vi.fn(() => ({ run: vi.fn() })) }))
 
 vi.mock('../db/index.ts', () => ({
   db: { insert: vi.fn(() => inserts) },
+  sqliteDb: { transaction: (fn: () => void) => fn },
   schema: { requests: 'requests' },
 }))
+
+vi.mock('../usage-rollup.ts', () => ({ getPrunedBefore: () => 0, appendLoggedRequest: vi.fn() }))
 
 vi.mock('../pricing.ts', () => ({
   computeCostUsd: () => null,
@@ -25,15 +28,14 @@ vi.mock('./recent-bodies.ts', () => ({
   storeRecentBodies: vi.fn(),
 }))
 
-import { storeRecentBodies } from './recent-bodies'
-
 import {
   flushRequestLogQueue,
   getRequestLogQueueStats,
-  resetRequestLogQueueForTest,
   type RequestLogInput,
+  resetRequestLogQueueForTest,
   writeRequestLog,
 } from './log'
+import { storeRecentBodies } from './recent-bodies'
 
 function row(overrides: Partial<RequestLogInput> = {}): RequestLogInput {
   return {
@@ -97,6 +99,16 @@ describe('request log queue', () => {
     expect(inserts.values).toHaveBeenCalledTimes(1)
   })
 
+  it('persists complete large request and response bodies when no limit is set', () => {
+    settingsMock.maxBytes = null
+    const requestBody = 'a'.repeat(400_000)
+    const responseBody = 'b'.repeat(300_000)
+    writeRequestLog(row({ requestBody, responseBody }))
+    flushRequestLogQueue()
+    expect(inserts.values).toHaveBeenCalledWith(expect.objectContaining({ requestBody, responseBody }))
+    expect(storeRecentBodies).not.toHaveBeenCalled()
+  })
+
   it('stores no body text or recent bodies when the body byte limit is zero', () => {
     settingsMock.maxBytes = 0
 
@@ -110,6 +122,30 @@ describe('request log queue', () => {
         responseBody: null,
       }),
     )
+  })
+
+  it('persists numeric phase timings without retaining response bodies', () => {
+    settingsMock.maxBytes = 0
+    writeRequestLog(
+      row({
+        prefillMs: 2307.982,
+        decodeMs: 1847.728,
+        firstOutputMs: 300,
+        outputSpanMs: 500,
+        responseBody: '{"private":true}',
+      }),
+    )
+    flushRequestLogQueue()
+    expect(inserts.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prefillMs: 2307.982,
+        decodeMs: 1847.728,
+        firstOutputMs: 300,
+        outputSpanMs: 500,
+        responseBody: null,
+      }),
+    )
+    expect(storeRecentBodies).not.toHaveBeenCalled()
   })
 
   it('drops logs when the queue is full', () => {

@@ -1,8 +1,8 @@
-import type { ApiRequest } from '../../lib/api'
+import type { MultiSelectFilterOption } from '../../components/MultiSelectFilter'
+import { isProxyRequestKey } from '../../lib/request-filters'
 
 export const REQUESTS_ROW_HEIGHT = 37
 
-// columns: t, endpoint, api-key, model, status, tok-in, tok-out, cache, cost, duration
 export type RequestsColKey =
   | 't'
   | 'endpoint'
@@ -16,11 +16,11 @@ export type RequestsColKey =
   | 'duration'
 
 const ALL_COL_WIDTHS: Record<RequestsColKey, number | string> = {
-  t: 132,
-  endpoint: '18%',
+  t: 92,
+  endpoint: 'auto',
   apiKey: '12%',
-  model: '20%',
-  status: 70,
+  model: 'auto',
+  status: 96,
   tokIn: 80,
   tokOut: 80,
   cache: 80,
@@ -47,56 +47,20 @@ export function colWidthsFor(visible: ReadonlySet<RequestsColKey>): (number | st
 
 export const REQUESTS_COL_WIDTHS = colWidthsFor(new Set(REQUESTS_ALL_COLS))
 
-export type SortKey = 'startedAt' | 'durationMs' | 'statusCode' | 'totalTokens'
-export type SortDir = 'asc' | 'desc'
-export type StatusFilter = 'all' | 'ok' | 'err'
-export type RoutingFilter = 'all' | 'routed' | 'unrouted'
+export type { SortKey, SortDir } from '../../lib/request-sort'
 
-export const REQUEST_KEY_FILTER_NONE = '__none__'
-export const REQUEST_KEY_FILTER_PROXY = '__proxy__'
-const REQUEST_KEY_FILTER_KEY_PREFIX = 'key:'
+export type { RequestListFilters, RoutingFilter, StatusFilter } from '../../lib/request-filters'
+export {
+  isProxyRequestKey,
+  REQUEST_HOST_FILTER_NONE,
+  REQUEST_KEY_FILTER_NONE,
+  REQUEST_KEY_FILTER_PROXY,
+  requestKeyNameFilterValue,
+} from '../../lib/request-filters'
 
-type RequestKeySource = {
-  keyName: string | null
-  routingAuthMode: string | null
-}
-
-export function isProxyRequestKey(r: RequestKeySource): boolean {
-  return r.keyName == null && r.routingAuthMode === 'passthrough'
-}
-
-export function requestKeyLabel(r: RequestKeySource): string {
+export function requestKeyLabel(r: { keyName: string | null; routingAuthMode: string | null }): string {
   if (isProxyRequestKey(r)) return 'proxy'
   return r.keyName ?? 'system'
-}
-
-export function requestKeyFilterValue(r: RequestKeySource): string {
-  if (isProxyRequestKey(r)) return REQUEST_KEY_FILTER_PROXY
-  return r.keyName ? requestKeyNameFilterValue(r.keyName) : REQUEST_KEY_FILTER_NONE
-}
-
-export function requestKeyNameFilterValue(keyName: string): string {
-  return `${REQUEST_KEY_FILTER_KEY_PREFIX}${encodeURIComponent(keyName)}`
-}
-
-export function requestMatchesKeyFilter(r: RequestKeySource, filter: string): boolean {
-  if (filter === REQUEST_KEY_FILTER_PROXY) return isProxyRequestKey(r)
-  if (filter === REQUEST_KEY_FILTER_NONE) return r.keyName == null && !isProxyRequestKey(r)
-  if (filter.startsWith(REQUEST_KEY_FILTER_KEY_PREFIX)) return requestKeyFilterValue(r) === filter
-  return r.keyName === filter
-}
-
-export function sortVal(r: ApiRequest, key: SortKey): number | string {
-  switch (key) {
-    case 'startedAt':
-      return r.startedAt
-    case 'durationMs':
-      return r.durationMs
-    case 'statusCode':
-      return r.statusCode
-    case 'totalTokens':
-      return r.totalTokens ?? 0
-  }
 }
 
 export function formatWhen(iso: string): string {
@@ -112,4 +76,29 @@ export function formatWhen(iso: string): string {
     second: '2-digit',
     hour12: false,
   })
+}
+
+export function toOption(value: string): MultiSelectFilterOption {
+  return { value, label: value }
+}
+
+export function uniqueSorted<T>(rows: ReadonlyArray<T>, pick: (row: T) => string | null | undefined): Array<string> {
+  const set = new Set<string>()
+  for (const row of rows) {
+    const value = pick(row)
+    if (value) set.add(value)
+  }
+  return Array.from(set).sort()
+}
+
+/** Keeps selected values listed even when the loaded page no longer contains them. */
+/** Appends filter values the server no longer lists, so a stale URL still shows (and can clear) them. */
+export function withSelected(
+  options: MultiSelectFilterOption[],
+  selected: readonly string[],
+  toMissing: (value: string) => MultiSelectFilterOption = toOption,
+): MultiSelectFilterOption[] {
+  const known = new Set(options.map((o) => o.value))
+  const missing = selected.filter((v) => !known.has(v)).map(toMissing)
+  return missing.length > 0 ? [...options, ...missing] : options
 }

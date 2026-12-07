@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { loadString } from './playground-storage'
+import { usePlaygroundApiKey } from './use-playground-api-key'
 
 const LS_MODEL = 'playground-transcribe-model'
-const DEFAULT_LANGUAGE = 'auto-detect'
 const DEFAULT_RESPONSE_FORMAT = 'json'
 const MAX_FILE_SIZE = 20 * 1024 * 1024
 const LLAMA_CPP_AUDIO_TYPES = new Set(['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3', 'audio/flac'])
@@ -18,14 +19,9 @@ const ACCEPTED_TYPES = new Set([
   'audio/webm',
 ])
 
-function loadString(key: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return localStorage.getItem(key) ?? fallback
-}
-
 export function usePlaygroundTranscribe() {
   const [model, setModelState] = useState(() => loadString(LS_MODEL, ''))
-  const [language, setLanguage] = useState(DEFAULT_LANGUAGE)
+  const [language, setLanguage] = useState('')
   const [responseFormat, setResponseFormat] = useState(DEFAULT_RESPONSE_FORMAT)
   const [file, setFileState] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
@@ -34,18 +30,10 @@ export function usePlaygroundTranscribe() {
   const [error, setError] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
-  const apiKeyRef = useRef<string | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Array<Blob>>([])
 
-  useEffect(() => {
-    fetch('/api/playground-key')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.key) apiKeyRef.current = d.key
-      })
-      .catch(() => {})
-  }, [])
+  const { loadApiKey } = usePlaygroundApiKey()
 
   const setModel = useCallback((v: string) => {
     setModelState(v)
@@ -85,12 +73,13 @@ export function usePlaygroundTranscribe() {
     formData.append('file', uploadFile, uploadFile.name)
     formData.append('model', model)
     formData.append('response_format', requestedResponseFormat)
-    if (requestedLanguage && requestedLanguage.toLowerCase() !== DEFAULT_LANGUAGE) {
+    if (requestedLanguage) {
       formData.append('language', requestedLanguage)
     }
 
+    const apiKey = await loadApiKey()
     const headers: Record<string, string> = {}
-    if (apiKeyRef.current) headers.authorization = `Bearer ${apiKeyRef.current}`
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`
 
     try {
       const res = await fetch('/v1/audio/transcriptions', {
@@ -122,7 +111,7 @@ export function usePlaygroundTranscribe() {
       setLoading(false)
       abortRef.current = null
     }
-  }, [model, file, language, responseFormat])
+  }, [loadApiKey, model, file, language, responseFormat])
 
   const startRecording = useCallback(async () => {
     setError(null)

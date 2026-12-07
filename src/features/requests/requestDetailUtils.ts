@@ -1,12 +1,10 @@
 /**
  * Phase timings scraped from the upstream response.
  *
- * There is deliberately no `queueMs` or `ttftMs` here. `queueMs` was never
- * assigned by analyzeTiming(), so it could only ever render an em-dash, and
- * `ttftMs` was assigned the prefill value verbatim — two rows that always
- * printed the same number. Real time-to-first-token needs queue and network
- * time, which we don't capture for proxied requests (the Playground measures it
- * properly from its own request clock; see use-playground-chat.ts).
+ * There is deliberately no `queueMs` or `ttftMs` here: real time-to-first-token
+ * needs queue and network time, which we don't capture for proxied requests
+ * (the Playground measures it from its own request clock; see
+ * use-playground-chat.ts).
  */
 export type RequestTiming = {
   prefillMs: number | null
@@ -14,18 +12,42 @@ export type RequestTiming = {
   streamCloseMs: number | null
 }
 
-export function parseRequestPayload(body: string | null) {
-  if (!body) return { model: null as string | null, messagesCount: 0, toolsCount: 0 }
+export type RequestPayloadSummary = {
+  model: string | null
+  messagesCount: number
+  toolsCount: number
+  /** Total client events for WebSocket sessions (/v1/realtime), which log `{ events: { type: count } }`. */
+  eventsCount: number | null
+}
+
+export function parseRequestPayload(body: string | null): RequestPayloadSummary {
+  const empty: RequestPayloadSummary = { model: null, messagesCount: 0, toolsCount: 0, eventsCount: null }
+  if (!body) return empty
   try {
-    const parsed = JSON.parse(body) as { model?: string; messages?: Array<unknown>; tools?: Array<unknown> }
+    const parsed = JSON.parse(body) as {
+      model?: string
+      messages?: Array<unknown>
+      tools?: Array<unknown>
+      events?: unknown
+    }
     return {
       model: typeof parsed.model === 'string' ? parsed.model : null,
       messagesCount: Array.isArray(parsed.messages) ? parsed.messages.length : 0,
       toolsCount: Array.isArray(parsed.tools) ? parsed.tools.length : 0,
+      eventsCount: countEvents(parsed.events),
     }
   } catch {
-    return { model: null, messagesCount: 0, toolsCount: 0 }
+    return empty
   }
+}
+
+function countEvents(events: unknown): number | null {
+  if (events == null || typeof events !== 'object' || Array.isArray(events)) return null
+  let total = 0
+  for (const count of Object.values(events)) {
+    if (typeof count === 'number') total += count
+  }
+  return total
 }
 
 export type SseEvent = {
@@ -38,12 +60,15 @@ export type SseEvent = {
 export type ParsedSseStream = {
   events: Array<SseEvent>
   latestTimingData: Record<string, unknown> | null
+  truncationNotice?: string | null
 }
 
 export function parseSseStream(body: string): ParsedSseStream {
   const events: Array<SseEvent> = []
   let latestTimingData: Record<string, unknown> | null = null
-  for (const block of body.split(/\r?\n\r?\n/)) {
+  const marker = body.match(/\r?\n(\.\.\.\[truncated \d+ bytes\])$/)
+  const captured = marker ? body.slice(0, marker.index) : body
+  for (const block of captured.split(/\r?\n\r?\n/)) {
     if (!block.trim()) continue
     let event: string | null = null
     const dataLines: Array<string> = []
@@ -69,7 +94,7 @@ export function parseSseStream(body: string): ParsedSseStream {
     }
     events.push({ event, data, parsedData, isDone })
   }
-  return { events, latestTimingData }
+  return { events, latestTimingData, truncationNotice: marker?.[1] ?? null }
 }
 
 // Concatenate the assistant's generated text across an SSE stream so the
@@ -136,9 +161,15 @@ export type ResponseAnalysis = {
   isSse: boolean
 }
 
+/** True when the body starts like an SSE stream (`event:` / `data:` fields near the top). */
+export function looksLikeSse(body: string): boolean {
+  return /^(?:event|data):/m.test(body.slice(0, 128))
+}
+
 export function analyzeResponse(responseBody: string | null, streamed: boolean): ResponseAnalysis {
   if (!responseBody) return { displayBody: '', isJson: false, isSse: false }
-  if (!streamed) {
+  // Streamed is not always SSE: WebSocket sessions (/v1/realtime) log a JSON summary of event counts.
+  if (!streamed || !looksLikeSse(responseBody)) {
     const trimmed = responseBody.trimStart()
     return {
       displayBody: responseBody,
@@ -168,9 +199,24 @@ export function analyzeTiming(sse: ParsedSseStream | null, streamCloseMs: number
     return result
   }
   const timings = lastChunk.timings as Record<string, unknown>
-  result.prefillMs = typeof timings.prompt_ms === 'number' ? timings.prompt_ms : null
-  result.decodeMs = typeof timings.predicted_ms === 'number' ? timings.predicted_ms : null
+  result.prefillMs = validDuration(timings.prompt_ms)
+  result.decodeMs = validDuration(timings.predicted_ms)
   return result
+}
+
+function validDuration(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+export function analyzeJsonTiming(responseBody: string | null, streamCloseMs: number | null): RequestTiming {
+  if (!responseBody) return analyzeTiming(null, streamCloseMs)
+  try {
+    const body: unknown = JSON.parse(responseBody)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return analyzeTiming(null, streamCloseMs)
+    return analyzeTiming({ events: [], latestTimingData: body as Record<string, unknown> }, streamCloseMs)
+  } catch {
+    return analyzeTiming(null, streamCloseMs)
+  }
 }
 
 /**
@@ -392,15 +438,6 @@ export function formatCostUsd(usd: number): string {
   if (usd >= 0.01) return `$${usd.toFixed(4)}`
   if (usd > 0) return `<$0.01`
   return '—'
-}
-
-export function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms}ms`
-  const s = ms / 1000
-  if (s < 60) return `${s.toFixed(s < 10 ? 2 : 1)}s`
-  const m = Math.floor(s / 60)
-  const rem = Math.floor(s % 60)
-  return `${m}m ${rem}s`
 }
 
 export function byteSize(str: string): string {

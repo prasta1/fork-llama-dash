@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 export const requests = sqliteTable(
@@ -26,6 +27,10 @@ export const requests = sqliteTable(
     responseHeaders: text('response_headers'),
     responseBody: text('response_body'),
     streamCloseMs: integer('stream_close_ms'),
+    prefillMs: real('prefill_ms'),
+    decodeMs: real('decode_ms'),
+    firstOutputMs: integer('first_output_ms'),
+    outputSpanMs: integer('output_span_ms'),
     keyId: text('key_id'),
     clientHost: text('client_host'),
     clientName: text('client_name'),
@@ -45,35 +50,71 @@ export const requests = sqliteTable(
     routingRoutedModel: text('routing_routed_model'),
     routingRejectReason: text('routing_reject_reason'),
     credentialInjectionJson: text('credential_injection_json'),
-    compressionPolicyId: text('compression_policy_id'),
-    compressionPolicyName: text('compression_policy_name'),
-    compressionStatus: text('compression_status'),
-    compressionInputTokens: integer('compression_input_tokens'),
-    compressionOutputTokens: integer('compression_output_tokens'),
-    compressionElapsedMs: integer('compression_elapsed_ms'),
   },
   (table) => [
     index('idx_requests_started_at').on(table.startedAt),
-    index('idx_requests_class_started_at').on(table.requestClass, table.startedAt),
+    index('idx_requests_payload_started_at')
+      .on(table.startedAt)
+      .where(
+        sql`${table.requestHeaders} is not null or ${table.requestBody} is not null or ${table.responseHeaders} is not null or ${table.responseBody} is not null`,
+      ),
+    index('idx_requests_class_started_at').on(table.requestClass, table.startedAt, table.id, table.statusCode),
+    index('idx_requests_class_duration_id').on(table.requestClass, table.durationMs, table.id),
+    index('idx_requests_class_status_id').on(table.requestClass, table.statusCode, table.id),
+    index('idx_requests_class_tokens_id').on(table.requestClass, sql`coalesce(${table.totalTokens}, 0)`, table.id),
+    index('idx_requests_client_host').on(table.clientHost),
+    index('idx_requests_class_id').on(table.requestClass, table.id),
     index('idx_requests_key_id_id').on(table.keyId, table.id),
+    index('idx_requests_key_started_at').on(table.keyId, table.startedAt),
     index('idx_requests_model_id').on(table.model, table.id),
+    index('idx_requests_session_id_id').on(table.sessionId, table.id),
+    index('idx_requests_session_started_id').on(table.sessionId, table.startedAt, table.id),
   ],
 )
 
 export type Request = typeof requests.$inferSelect
 export type NewRequest = typeof requests.$inferInsert
 
-export const contextCompressionPolicies = sqliteTable('context_compression_policies', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-  order: integer('order').notNull(),
-  matchJson: text('match_json').notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
-})
+/**
+ * Per-day usage rollup of inference requests, grouped by (UTC day, model, client,
+ * key, status class, routing action, client host, end user). Rebuilt from
+ * `requests` by the maintenance job before retention pruning so token/usage
+ * history outlives the raw request log. Session ids are deliberately not a
+ * dimension: they are near-unique per conversation.
+ */
+export const requestDailyStats = sqliteTable(
+  'request_daily_stats',
+  {
+    /** UTC calendar day, `YYYY-MM-DD`. */
+    day: text('day').notNull(),
+    /** Routed model when a routing rule rewrote it, otherwise the requested model. */
+    model: text('model'),
+    clientName: text('client_name'),
+    keyId: text('key_id'),
+    /**
+     * `2xx` / `3xx` / `4xx` / `5xx`, or `error` for a failure logged without an
+     * HTTP error status. Null on rows rolled up before this dimension existed.
+     */
+    statusClass: text('status_class'),
+    /** Routing rule action type; null when no rule matched. */
+    routingAction: text('routing_action'),
+    clientHost: text('client_host'),
+    endUserId: text('end_user_id'),
+    requests: integer('requests').notNull(),
+    errors: integer('errors').notNull(),
+    promptTokens: integer('prompt_tokens').notNull(),
+    completionTokens: integer('completion_tokens').notNull(),
+    totalTokens: integer('total_tokens').notNull(),
+    durationMsSum: integer('duration_ms_sum').notNull(),
+    costUsdSum: real('cost_usd_sum'),
+    /** Completion tokens and wall time of successful streamed requests, for avg generation speed. */
+    genCompletionTokens: integer('gen_completion_tokens').notNull(),
+    genDurationMs: integer('gen_duration_ms').notNull(),
+  },
+  (table) => [index('idx_request_daily_stats_day').on(table.day)],
+)
 
-export type ContextCompressionPolicy = typeof contextCompressionPolicies.$inferSelect
+export type RequestDailyStat = typeof requestDailyStats.$inferSelect
 
 export const modelEvents = sqliteTable(
   'model_events',
@@ -85,6 +126,23 @@ export const modelEvents = sqliteTable(
   },
   (table) => [index('idx_model_events_timestamp').on(table.timestamp)],
 )
+
+/** Last observed accelerator-memory growth when a model loaded alone; one row per model. */
+export const modelFootprints = sqliteTable('model_footprints', {
+  id: text('id').primaryKey(),
+  modelId: text('model_id').notNull().unique(),
+  footprintMiB: integer('footprint_mib').notNull(),
+  measuredAt: integer('measured_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
+export const modelSpecs = sqliteTable('model_specs', {
+  id: text('id').primaryKey(),
+  modelId: text('model_id').notNull().unique(),
+  sizeBytes: integer('size_bytes'),
+  paramCount: integer('param_count'),
+  quantization: text('quantization'),
+  capturedAt: integer('captured_at', { mode: 'timestamp_ms' }).notNull(),
+})
 
 export type ModelEvent = typeof modelEvents.$inferSelect
 export type NewModelEvent = typeof modelEvents.$inferInsert

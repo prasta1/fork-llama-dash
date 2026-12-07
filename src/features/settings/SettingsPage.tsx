@@ -1,4 +1,5 @@
-import { Database, KeyRound, Monitor, ShieldCheck, Trash2 } from 'lucide-react'
+import { Checkbox } from '../../components/Checkbox'
+import { ChartColumnStacked, Database, KeyRound, Monitor, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { NumberInput } from '../../components/NumberInput'
 import { PageHeader } from '../../components/PageHeader'
@@ -12,20 +13,23 @@ import {
   useUpdatePrivacySettings,
 } from '../../lib/queries'
 import { useColorTheme } from '../../lib/use-color-theme'
+import { UsagePanelSettingsForm } from './UsagePanelSettingsForm'
 
 function SettingsPanel({
+  id,
   title,
   subtitle,
   children,
   bodyClassName,
 }: {
+  id?: string
   title: string
   subtitle: string
   children: React.ReactNode
   bodyClassName?: string
 }) {
   return (
-    <section className="panel shrink-0 !rounded-none !border-x-0 border-t-1 first:border-t-0 !bg-surface-1">
+    <section id={id} className="panel shrink-0 !rounded-none !border-x-0 border-t-1 first:border-t-0 !bg-surface-1">
       <div className="panel-head bg-transparent px-6 max-md:px-4">
         <span className="panel-title">{title}</span>
         <span className="panel-sub">· {subtitle}</span>
@@ -131,7 +135,7 @@ export function SettingsPage() {
                 <div className="mt-1 font-mono text-xs text-fg-dim">Accent and semantic status colors.</div>
                 <div className="mt-4 space-y-2 flex-1 flex flex-col justify-end">
                   <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-fg-faint">mode</div>
-                  <ThemeToggle variant="segmented" />
+                  <ThemeToggle />
                 </div>
               </div>
 
@@ -276,7 +280,7 @@ export function SettingsPage() {
                 />
                 <PrivacyToggle
                   title="MCP success bodies"
-                  description="Persist request and response snippets for successful MCP relay calls. Disabled by default to reduce DB growth."
+                  description="Persist request and response bodies for successful MCP relay calls. Disabled by default to reduce DB growth."
                   enabled={privacy?.mcpRelayPersistSuccessBodies ?? false}
                   disabled={!privacy || isPrivacyMutating}
                   onToggle={() =>
@@ -287,26 +291,38 @@ export function SettingsPage() {
                   }
                 />
                 <div className="flex flex-col gap-2 rounded border border-border bg-surface-2 p-3 xl:col-span-3">
-                  <label className="font-mono text-xs font-semibold text-fg" htmlFor="max-stored-body-bytes">
-                    Max stored body bytes
-                  </label>
+                  <div className="font-mono text-xs font-semibold text-fg">Max stored body bytes</div>
                   <span className="font-mono text-[11px] leading-relaxed text-fg-dim">
-                    Truncates persisted request and response bodies. Set to 0 to store no body text.
+                    Full bodies are stored by default. Set a limit to truncate persisted bodies, or 0 to store no body
+                    text.
                   </span>
-                  <NumberInput
-                    id="max-stored-body-bytes"
-                    min={0}
-                    max={1024 * 1024}
-                    step={1024}
-                    disabled={!privacy || isPrivacyMutating}
-                    className="max-w-48"
-                    value={privacy?.maxStoredBodyBytes ?? ''}
-                    onChange={(event) => {
-                      const value = Number(event.target.value)
-                      if (!Number.isFinite(value) || value < 0) return
-                      updatePrivacySettings.mutate({ maxStoredBodyBytes: value })
-                    }}
-                  />
+                  <label className="flex items-center gap-2 font-mono text-xs text-fg-dim">
+                    <Checkbox
+                      checked={privacy?.maxStoredBodyBytes == null}
+                      disabled={!privacy || isPrivacyMutating}
+                      onChange={(event) =>
+                        updatePrivacySettings.mutate({ maxStoredBodyBytes: event.target.checked ? null : 32 * 1024 })
+                      }
+                    />
+                    Store full bodies
+                  </label>
+                  {privacy?.maxStoredBodyBytes != null ? (
+                    <NumberInput
+                      id="max-stored-body-bytes"
+                      aria-label="Max stored body bytes"
+                      min={0}
+                      max={1024 * 1024}
+                      step={1024}
+                      disabled={!privacy || isPrivacyMutating}
+                      className="max-w-48"
+                      value={privacy.maxStoredBodyBytes}
+                      onChange={(event) => {
+                        const value = Number(event.target.value)
+                        if (!Number.isFinite(value) || value < 0) return
+                        updatePrivacySettings.mutate({ maxStoredBodyBytes: value })
+                      }}
+                    />
+                  ) : null}
                 </div>
                 <div className="grid gap-3 rounded border border-border bg-surface-2 p-3 xl:col-span-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
@@ -322,7 +338,8 @@ export function SettingsPage() {
                   <RetentionInput
                     id="request-log-retention-days"
                     label="Inference rows"
-                    description="Delete normal /v1 request rows after this many days."
+                    description="Delete inference rows after this many days (minimum 2 for 24-hour usage comparisons)."
+                    min={2}
                     value={privacy?.requestLogRetentionDays ?? ''}
                     disabled={!privacy || isPrivacyMutating}
                     onChange={(value) => updatePrivacySettings.mutate({ requestLogRetentionDays: value })}
@@ -373,6 +390,22 @@ export function SettingsPage() {
               </div>
             </div>
           </SettingsPanel>
+
+          <SettingsPanel id="usage" title="Usage" subtitle="usage page breakdowns">
+            <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
+              <div>
+                <div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint">
+                  <ChartColumnStacked className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  Usage page
+                </div>
+                <div className="font-mono text-lg font-semibold text-fg">Breakdowns</div>
+                <div className="mt-1 font-mono text-xs leading-relaxed text-fg-dim">
+                  Pick the dimension each panel under the tokens-per-day chart breaks usage down by.
+                </div>
+              </div>
+              <UsagePanelSettingsForm />
+            </div>
+          </SettingsPanel>
         </div>
       </div>
     </div>
@@ -385,6 +418,7 @@ function RetentionInput({
   description,
   value,
   disabled,
+  min = 1,
   onChange,
 }: {
   id: string
@@ -392,6 +426,7 @@ function RetentionInput({
   description: string
   value: number | ''
   disabled?: boolean
+  min?: number
   onChange: (value: number) => void
 }) {
   return (
@@ -400,7 +435,7 @@ function RetentionInput({
       <span className="min-h-8 leading-relaxed text-fg-faint">{description}</span>
       <NumberInput
         id={id}
-        min={1}
+        min={min}
         max={3650}
         step={1}
         suffix="days"
@@ -408,7 +443,7 @@ function RetentionInput({
         value={value}
         onChange={(event) => {
           const next = Number(event.target.value)
-          if (!Number.isInteger(next) || next < 1) return
+          if (!Number.isInteger(next) || next < min) return
           onChange(next)
         }}
       />

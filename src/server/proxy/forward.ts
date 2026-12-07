@@ -2,25 +2,21 @@ import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } fr
 import { getPrivacySettings } from '../admin/settings.ts'
 import { config } from '../config.ts'
 import type { ApiKey } from '../db/schema.ts'
+import { errorMessage } from '../error-message.ts'
+import { inferencePaused } from '../inference/pause-state.ts'
+import type { RequestAttribution } from './attribution.ts'
 import type { ProxyForwardBody } from './body.ts'
-import type { CompressionOutcome } from './context-compression.ts'
 import { filterResponseHeaders, headersToRecord, redactSensitiveHeaders } from './headers.ts'
-import { writeRequestLog } from './log.ts'
+import { type RequestLogInput, writeRequestLog } from './log.ts'
 import { recordTokenUsage } from './rate-limiter.ts'
-import { BoundedTextCapture } from './text-capture.ts'
+import { TextCapture } from './text-capture.ts'
 import type { RoutingOutcome } from './transforms.ts'
 import { SseUsageScanner, type UsageWithClose, usageFromJsonBody } from './usage.ts'
-
-type Attribution = {
-  clientName: string | null
-  endUserId: string | null
-  sessionId: string | null
-}
 
 export type ProxyLogInput = {
   startedAt: number
   status: number
-  requestClass?: 'inference' | 'mcp_relay'
+  requestClass?: RequestLogInput['requestClass']
   method: string
   endpoint: string
   usage: UsageWithClose
@@ -32,13 +28,12 @@ export type ProxyLogInput = {
   resBody: string | null
   keyId: string | null
   reqModel: string | null
-  attribution: Attribution
+  attribution: RequestAttribution
   routing: RoutingOutcome
-  compression?: CompressionOutcome
   credentialInjectionJson?: string | null
 }
 
-export function formatUpstreamError(err: unknown): string {
+function formatUpstreamError(err: unknown): string {
   if (!(err instanceof Error)) return String(err)
   const cause = err.cause instanceof Error ? `: ${err.cause.message}` : err.cause ? `: ${String(err.cause)}` : ''
   return `${err.message}${cause}`
@@ -90,6 +85,19 @@ function deriveClientHost(reqHeadersJson: string | null): string | null {
   }
 }
 
+// GETs through llama-swap's embedded UI passthroughs are page assets and polling
+// (JS, CSS, images, queue state). Log them, but don't store their bodies.
+function isUiPassthroughRead(method: string, endpoint: string): boolean {
+  if (method !== 'GET') return false
+  return ['/comfyui', '/audiocpp'].some((prefix) => endpoint === prefix || endpoint.startsWith(`${prefix}/`))
+}
+
+// llama-swap answers every local-model request with 503 while inference is paused.
+function pausedUpstreamError(status: number): string | null {
+  if (status !== 503 || inferencePaused() !== true) return null
+  return 'inference_paused: llama-swap rejected the request because inference is paused'
+}
+
 export function writeProxyLog(input: ProxyLogInput) {
   const loggedModel = input.routing.routedModel ?? input.routing.requestedModel ?? input.reqModel ?? input.usage.model
 
@@ -114,6 +122,10 @@ export function writeProxyLog(input: ProxyLogInput) {
     responseHeaders: input.resHeaders,
     responseBody: input.resBody,
     streamCloseMs: input.usage.streamCloseMs,
+    prefillMs: input.usage.prefillMs ?? null,
+    decodeMs: input.usage.decodeMs ?? null,
+    firstOutputMs: input.usage.firstOutputMs ?? null,
+    outputSpanMs: input.usage.outputSpanMs ?? null,
     keyId: input.keyId,
     clientHost: deriveClientHost(input.reqHeaders),
     clientName: input.attribution.clientName,
@@ -131,12 +143,6 @@ export function writeProxyLog(input: ProxyLogInput) {
     routingRoutedModel: input.routing.routedModel,
     routingRejectReason: input.routing.rejectReason,
     credentialInjectionJson: input.credentialInjectionJson ?? null,
-    compressionPolicyId: input.compression?.policyId ?? null,
-    compressionPolicyName: input.compression?.policyName ?? null,
-    compressionStatus: input.compression?.status ?? null,
-    compressionInputTokens: input.compression?.inputTokens ?? null,
-    compressionOutputTokens: input.compression?.outputTokens ?? null,
-    compressionElapsedMs: input.compression?.elapsedMs ?? null,
   })
 }
 
@@ -164,6 +170,30 @@ function stripContentLength(headers: Record<string, string>): Record<string, str
   return out
 }
 
+// Response streams whose log row is not queued yet. On shutdown, streams cut
+// by the server close queue their rows a few event-loop turns later.
+let unloggedStreams = 0
+let onStreamsLogged: (() => void) | null = null
+
+function streamLogged() {
+  unloggedStreams--
+  if (unloggedStreams > 0) return
+  onStreamsLogged?.()
+  onStreamsLogged = null
+}
+
+/** Resolves once every response stream has queued its log row, or after timeoutMs. */
+export function waitForStreamLogs(timeoutMs: number): Promise<void> {
+  if (unloggedStreams === 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    onStreamsLogged = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+  })
+}
+
 export async function forwardUpstreamAndLog(input: {
   upstream: string
   method: string
@@ -172,21 +202,18 @@ export async function forwardUpstreamAndLog(input: {
   hasBody: boolean
   startedAt: number
   endpoint: string
-  requestClass?: 'inference' | 'mcp_relay'
+  requestClass?: RequestLogInput['requestClass']
   reqModel: string | null
   reqHeadersJson: string
   reqBody: string | null
   keyId: string | null
   keyRow: ApiKey | null
-  attribution: Attribution
+  attribution: RequestAttribution
   routing: RoutingOutcome
   credentialInjectionJson?: string | null
-  compression?: CompressionOutcome
 }): Promise<Response | { upstreamError: string }> {
   let upstreamResponse: Awaited<ReturnType<typeof undiciFetch>>
   try {
-    // `duplex` (streaming request bodies) and `dispatcher` (custom undici
-    // timeouts) are not in the standard RequestInit type.
     const init: UndiciRequestInit = {
       method: input.method,
       headers: stripContentLength(input.headers),
@@ -209,36 +236,45 @@ export async function forwardUpstreamAndLog(input: {
   const isSse = contentType.includes('text/event-stream') || (isHeaderlessCodex && isStreamingRequest(input.body))
   const isJson = contentType.includes('application/json') || (isHeaderlessCodex && !isSse)
   const isBinaryResponse = !isSse && !isJson
-  const captureResponseBodies = getPrivacySettings().captureResponseBodies
-
-  if (!upstreamResponse.body) {
+  const privacy = getPrivacySettings()
+  const captureResponseBodies =
+    privacy.captureResponseBodies &&
+    privacy.maxStoredBodyBytes !== 0 &&
+    !isUiPassthroughRead(input.method, input.endpoint)
+  const log = (usage: UsageWithClose, streamed: boolean, error: string | null, resBody: string | null) =>
     writeProxyLog({
       startedAt: input.startedAt,
       status: upstreamResponse.status,
       requestClass: input.requestClass,
       method: input.method,
       endpoint: input.endpoint,
-      usage: nullUsage(input.reqModel),
-      streamed: false,
-      error: null,
+      usage,
+      streamed,
+      error: error ?? pausedUpstreamError(upstreamResponse.status),
       reqHeaders: input.reqHeadersJson,
       reqBody: input.reqBody,
       resHeaders: resHeadersJson,
-      resBody: null,
+      resBody,
       keyId: input.keyId,
       reqModel: input.reqModel,
       attribution: input.attribution,
       routing: input.routing,
       credentialInjectionJson: input.credentialInjectionJson,
-      compression: input.compression,
     })
+
+  if (!upstreamResponse.body) {
+    log(nullUsage(input.reqModel), false, null, null)
     return new Response(null, { status: upstreamResponse.status, headers: resHeadersObj })
   }
 
   const reader = upstreamResponse.body.getReader()
   const decoder = isBinaryResponse ? null : new TextDecoder()
-  const sseScanner = isSse ? new SseUsageScanner() : null
-  const responseCapture = decoder ? new BoundedTextCapture() : null
+  const sseScanner = isSse ? new SseUsageScanner(input.startedAt) : null
+  const captureLimit =
+    captureResponseBodies && privacy.maxStoredBodyBytes == null
+      ? null
+      : Math.max(256 * 1024, privacy.maxStoredBodyBytes ?? 0)
+  const responseCapture = decoder ? new TextCapture(captureLimit) : null
   // A client may hang up while a read is pending (SSE clients often close the
   // socket as soon as they see `data: [DONE]`). cancel() then logs the request;
   // the pending pull must not touch the controller or log a second row --
@@ -246,6 +282,13 @@ export async function forwardUpstreamAndLog(input: {
   // closed".
   let cancelled = false
   let logged = false
+  unloggedStreams++
+  const markLogged = () => {
+    logged = true
+    streamLogged()
+  }
+  const capturedResBody = () => (captureResponseBodies ? (responseCapture?.text() ?? null) : null)
+  const partialUsage = () => (sseScanner ? sseScanner.done(Date.now()) : nullUsage(input.reqModel))
 
   const responseBody = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -261,7 +304,7 @@ export async function forwardUpstreamAndLog(input: {
               if (sseScanner) sseScanner.feed(tail, Date.now())
             }
           }
-          const resBody = captureResponseBodies ? (responseCapture?.text() ?? null) : null
+          const resBody = capturedResBody()
           const usageBody = responseCapture?.usageText()
           const usage: UsageWithClose = sseScanner
             ? sseScanner.done(Date.now())
@@ -276,27 +319,8 @@ export async function forwardUpstreamAndLog(input: {
             usage.totalTokens = usage.promptTokens
           }
 
-          logged = true
-          writeProxyLog({
-            startedAt: input.startedAt,
-            status: upstreamResponse.status,
-            requestClass: input.requestClass,
-            method: input.method,
-            endpoint: input.endpoint,
-            usage,
-            streamed: isSse,
-            error: null,
-            reqHeaders: input.reqHeadersJson,
-            reqBody: input.reqBody,
-            resHeaders: resHeadersJson,
-            resBody,
-            keyId: input.keyId,
-            reqModel: input.reqModel,
-            attribution: input.attribution,
-            routing: input.routing,
-            credentialInjectionJson: input.credentialInjectionJson,
-            compression: input.compression,
-          })
+          markLogged()
+          log(usage, isSse, null, resBody)
 
           if (input.keyRow?.rateLimitTpm != null && usage.totalTokens != null) {
             recordTokenUsage(input.keyRow.id, input.keyRow.rateLimitTpm, usage.totalTokens)
@@ -312,56 +336,18 @@ export async function forwardUpstreamAndLog(input: {
       } catch (err) {
         if (cancelled || logged) return
         controller.error(err)
-        const message = err instanceof Error ? err.message : String(err)
-        logged = true
-        writeProxyLog({
-          startedAt: input.startedAt,
-          status: upstreamResponse.status,
-          requestClass: input.requestClass,
-          method: input.method,
-          endpoint: input.endpoint,
-          usage: sseScanner ? sseScanner.done(Date.now()) : nullUsage(input.reqModel),
-          streamed: isSse,
-          error: message,
-          reqHeaders: input.reqHeadersJson,
-          reqBody: input.reqBody,
-          resHeaders: resHeadersJson,
-          resBody: captureResponseBodies ? (responseCapture?.text() ?? null) : null,
-          keyId: input.keyId,
-          reqModel: input.reqModel,
-          attribution: input.attribution,
-          routing: input.routing,
-          credentialInjectionJson: input.credentialInjectionJson,
-          compression: input.compression,
-        })
+        const message = errorMessage(err)
+        markLogged()
+        log(partialUsage(), isSse, message, capturedResBody())
       }
     },
     cancel() {
       cancelled = true
       reader.cancel().catch(() => {})
       if (logged) return
-      logged = true
-      writeProxyLog({
-        startedAt: input.startedAt,
-        status: upstreamResponse.status,
-        requestClass: input.requestClass,
-        method: input.method,
-        endpoint: input.endpoint,
-        usage: sseScanner ? sseScanner.done(Date.now()) : nullUsage(input.reqModel),
-        streamed: isSse,
-        // A client that read the stream to [DONE] got the whole reply.
-        error: sseScanner?.sawDone ? null : 'Client disconnected',
-        reqHeaders: input.reqHeadersJson,
-        reqBody: input.reqBody,
-        resHeaders: resHeadersJson,
-        resBody: captureResponseBodies ? (responseCapture?.text() ?? null) : null,
-        keyId: input.keyId,
-        reqModel: input.reqModel,
-        attribution: input.attribution,
-        routing: input.routing,
-        credentialInjectionJson: input.credentialInjectionJson,
-        compression: input.compression,
-      })
+      markLogged()
+      // A client that read the stream to [DONE] got the whole reply.
+      log(partialUsage(), isSse, sseScanner?.sawDone ? null : 'Client disconnected', capturedResBody())
     },
   })
 

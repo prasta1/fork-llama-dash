@@ -1,42 +1,46 @@
+import { ShimmerText } from '../../components/ShimmerText'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, Download, LoaderCircle } from 'lucide-react'
-import { useMemo } from 'react'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { type ReactNode, useMemo } from 'react'
 import * as v from 'valibot'
 import { CopyButton } from '../../components/CopyButton'
 import { PageHeader } from '../../components/PageHeader'
+import {
+  ResponsiveDisclosure,
+  ResponsiveDisclosurePanel,
+  ResponsiveDisclosureTrigger,
+} from '../../components/ResponsiveDisclosure'
 import { Tooltip } from '../../components/Tooltip'
 import type { ApiRequestDetail } from '../../lib/api'
 import { cn } from '../../lib/cn'
+import { formatDuration } from '../../lib/format'
 import { isLeaderPending } from '../../lib/nav-leader'
 import {
-  StoredCredentialInjectionAuditSchema,
   type StoredCredentialInjectionAudit,
+  StoredCredentialInjectionAuditSchema,
 } from '../../lib/schemas/credential-injection'
+import type { ApiRequestMetadata } from '../../lib/schemas/request'
+import { RequestPayloadsPanel } from './RequestPayloadsPanel'
+import { RequestTokenTrace } from './RequestTokenTrace'
 import {
-  analyzeResponse,
-  analyzeTiming,
   buildCurlCommand,
-  byteSize,
   calculateTokPerSec,
   deriveClientLabel,
   deriveRewriteLabel,
   formatCostUsd,
-  formatDuration,
-  parseHeaderMap,
-  parseRequestPayload,
-  parseSseStream,
 } from './requestDetailUtils'
-import { RequestPayloadPane } from './RequestPayloadPane'
-import { RequestTokenTrace } from './RequestTokenTrace'
+import type { RequestPayloadState } from './requestPayloadState'
 import { formatWhen, isProxyRequestKey, requestKeyLabel } from './requestsListUtils'
+import { useRequestPayloadAnalysis } from './use-request-payload-analysis'
 
 type Props = {
-  req: ApiRequestDetail
+  req: ApiRequestMetadata
   prevId: string | null
   nextId: string | null
-  isPrevPending: boolean
-  isNextPending: boolean
+  payloads: RequestPayloadState
+  isMetadataLoading: boolean
+  onRetryPayloads: () => void
 }
 
 type CredentialInjectionSummary = {
@@ -46,7 +50,7 @@ type CredentialInjectionSummary = {
   modesLabel: string
 }
 
-export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNextPending }: Props) {
+export function RequestDetailContent({ req, prevId, nextId, payloads, isMetadataLoading, onRetryPayloads }: Props) {
   const ok = req.statusCode >= 200 && req.statusCode < 300
   const statusColor =
     req.statusCode >= 400
@@ -57,16 +61,20 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
           ? '!text-ok'
           : '!text-fg-muted'
   const navigate = useNavigate()
+  const isNavigating = useRouterState({
+    select: (state) => state.isLoading && state.location.pathname !== state.resolvedLocation?.pathname,
+  })
   const railSectionTitle = 'mb-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint'
-  const railSectionDivider = 'mt-3.5 border-t border-border pt-3.5'
+  const missingDetailValue = isMetadataLoading || payloads.status === 'loading' ? 'loading…' : '—'
+  const railSectionDivider = 'mt-3.5 border-t border-border pt-3.5 max-md:mt-0 max-md:pt-0'
   const endpointMetricLabel = 'font-mono text-[10px] uppercase tracking-[0.12em] text-fg-dim'
   const endpointMetricValue = 'mt-1 font-mono text-[17px] font-semibold tracking-[-0.03em] text-fg'
-  const statMetricCell = 'border-r border-b border-border px-4 py-3.5 min-[1500px]:border-b-0'
+  const statMetricCell = 'border-r border-b border-border px-4 py-3.5 min-[1500px]:border-b-0 max-md:border-b-0'
   const navButtonClass =
-    'inline-flex h-8 w-8 items-center justify-center rounded border outline-none focus-visible:border-fg-dim focus-visible:shadow-none active:scale-95'
+    'inline-flex h-8 w-8 max-md:h-11 max-md:w-11 items-center justify-center rounded border outline-none focus-visible:border-fg-dim focus-visible:shadow-none active:scale-95'
 
   useHotkey('H', (e) => {
-    if (!prevId) return
+    if (isNavigating || !prevId) return
     e.preventDefault()
     navigate({ to: '/requests/$id', params: { id: prevId } })
   })
@@ -76,28 +84,26 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
     // on document, so without this guard pressing `g` then `l` here would fire
     // both — navigating to Logs *and* stepping to the next request.
     if (isLeaderPending()) return
-    if (!nextId) return
+    if (isNavigating || !nextId) return
     e.preventDefault()
     navigate({ to: '/requests/$id', params: { id: nextId } })
   })
 
-  const reqHeaders = useMemo(() => parseHeaderMap(req.requestHeaders), [req.requestHeaders])
-  const resHeaders = useMemo(() => parseHeaderMap(req.responseHeaders), [req.responseHeaders])
-  const requestPayload = useMemo(() => parseRequestPayload(req.requestBody), [req.requestBody])
-  const responseAnalysis = useMemo(
-    () => analyzeResponse(req.responseBody, req.streamed),
-    [req.responseBody, req.streamed],
+  const payloadData = payloads.status === 'loading' ? undefined : payloads.data
+  const hasCompleteDetail = !isMetadataLoading && payloadData !== undefined
+  const payloadAnalysis = useRequestPayloadAnalysis(
+    payloadData,
+    req.streamed,
+    req.streamCloseMs,
+    req.prefillMs,
+    req.decodeMs,
   )
-  const parsedSse = useMemo(
-    () => (req.streamed && req.responseBody ? parseSseStream(req.responseBody) : null),
-    [req.responseBody, req.streamed],
-  )
-  const timing = useMemo(() => analyzeTiming(parsedSse, req.streamCloseMs), [parsedSse, req.streamCloseMs])
+  const { reqHeaders, resHeaders, requestPayload, timing } = payloadAnalysis
   const credentialInjection = useMemo(
     () => parseCredentialInjectionSummary(req.credentialInjectionJson),
     [req.credentialInjectionJson],
   )
-  const clientLabel = deriveClientLabel(reqHeaders)
+  const clientLabel = deriveClientLabel(reqHeaders) ?? req.clientHost
   const kickerParts = ['req', req.id.slice(4, 30)]
   if (clientLabel) kickerParts.push(clientLabel)
   if (req.routingRuleName) kickerParts.push(req.routingRuleName)
@@ -105,15 +111,14 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
     ? `${req.model ?? 'request detail'} -> ${req.routingRoutedModel}`
     : req.model
   const curlCommand = useMemo(
-    () => buildCurlCommand(req.endpoint, req.requestBody, reqHeaders),
-    [req.endpoint, req.requestBody, reqHeaders],
+    () => buildCurlCommand(req.endpoint, payloadData?.requestBody ?? null, reqHeaders),
+    [req.endpoint, payloadData?.requestBody, reqHeaders],
   )
   const tokPerSec = calculateTokPerSec(req.completionTokens, req.durationMs)
-  const hasAttribution = Boolean(req.clientName || req.endUserId || req.sessionId)
-  // Model names deliberately excluded: requested/served/rewrite live in the
-  // Model section, and duplicating them here produced a `routed` row that
-  // contradicted `served` (one fell back to req.model, the other to an em-dash).
+  const sessionId = req.sessionId ?? reqHeaders?.['x-claude-code-session-id'] ?? reqHeaders?.['session-id'] ?? null
+  const hasAttribution = Boolean(req.clientName || req.endUserId || sessionId)
   const hasCostInfo = req.cacheCreationTokens != null || req.cacheReadTokens != null || req.costUsd != null
+  // Model names are deliberately excluded; they live in the Model section.
   const isRouted = Boolean(
     req.routingRuleName ||
       req.routingActionType ||
@@ -131,6 +136,13 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
       <PageHeader
         kicker={kickerParts.join(' · ')}
         title={`${req.method} ${req.endpoint}`}
+        titleNode={
+          <div className="request-detail-title flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="page-header-title m-0 min-w-0 text-balance text-xl font-semibold max-md:break-all -tracking-[0.015em] text-fg">
+              {req.method} {req.endpoint}
+            </h1>
+          </div>
+        }
         subtitle={
           <span translate="no">
             <span>{modelLabel ?? 'request detail'}</span>
@@ -139,8 +151,15 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
         }
         variant="integrated"
         action={
-          <div className="flex items-center gap-2">
-            <CopyButton text={curlCommand} label="copy curl" variant="button" />
+          <div className="flex items-center gap-2 max-md:flex-col max-md:items-end">
+            {hasCompleteDetail ? (
+              <CopyButton
+                text={curlCommand}
+                label="copy curl"
+                variant="button"
+                className="btn btn-ghost btn-sm max-md:hidden"
+              />
+            ) : null}
             <div className="flex shrink-0 items-center gap-1.5">
               <Tooltip
                 label={
@@ -154,24 +173,20 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                   <Link
                     to="/requests/$id"
                     params={{ id: prevId }}
+                    aria-label="Newer request"
                     className={cn(
                       navButtonClass,
                       'border-border-strong text-fg-muted transition-[background-color,color,border-color,transform] duration-100 hover:border-fg-dim hover:bg-surface-3 hover:text-fg',
                     )}
-                    aria-disabled={isPrevPending}
                   >
-                    {isPrevPending ? (
-                      <LoaderCircle size={16} strokeWidth={2} aria-hidden="true" className="animate-spin" />
-                    ) : (
-                      <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
-                    )}
+                    <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
                   </Link>
                 ) : (
                   <button
                     type="button"
                     className={cn(navButtonClass, 'border-border text-fg-faint opacity-30 transition-none')}
                     disabled
-                    aria-label="No newer request"
+                    aria-label={isMetadataLoading ? 'Loading newer request navigation' : 'No newer request'}
                   >
                     <ChevronLeft size={16} strokeWidth={2} aria-hidden="true" />
                   </button>
@@ -189,80 +204,80 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                   <Link
                     to="/requests/$id"
                     params={{ id: nextId }}
+                    aria-label="Older request"
                     className={cn(
                       navButtonClass,
                       'border-border-strong text-fg-muted transition-[background-color,color,border-color,transform] duration-100 hover:border-fg-dim hover:bg-surface-3 hover:text-fg',
                     )}
-                    aria-disabled={isNextPending}
                   >
-                    {isNextPending ? (
-                      <LoaderCircle size={16} strokeWidth={2} aria-hidden="true" className="animate-spin" />
-                    ) : (
-                      <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
-                    )}
+                    <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
                   </Link>
                 ) : (
                   <button
                     type="button"
                     className={cn(navButtonClass, 'border-border text-fg-faint opacity-30 transition-none')}
                     disabled
-                    aria-label="No older request"
+                    aria-label={isMetadataLoading ? 'Loading older request navigation' : 'No older request'}
                   >
                     <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
                   </button>
                 )}
               </Tooltip>
             </div>
+            <span className={cn('hidden font-mono text-xs font-semibold max-md:inline', statusColor)}>
+              {req.statusCode}
+              {ok ? ' OK' : ''}
+            </span>
           </div>
         }
       />
 
-      <div className="request-detail-grid grid min-h-0 flex-1 items-stretch gap-0">
-        <aside className="flex min-h-0 min-w-0 flex-col border-r border-border bg-surface-1 max-[1024px]:border-r-0 max-[1024px]:border-b">
-          <div className="border-b border-border px-3.5 py-4 max-[1200px]:px-3">
-            <div className={railSectionTitle}>Summary</div>
-            <dl className="detail-meta-list">
-              <div>
-                <dt>method</dt>
-                <dd>{req.method}</dd>
-              </div>
-              <div>
-                <dt>endpoint</dt>
-                <dd className="mono">{req.endpoint}</dd>
-              </div>
-              <div>
-                <dt>status</dt>
-                <dd className={statusColor}>
-                  {req.statusCode} {ok ? 'OK' : ''}
-                </dd>
-              </div>
-              <div>
-                <dt>stream</dt>
-                <dd>{req.streamed ? 'yes • SSE' : 'no'}</dd>
-              </div>
-              <div>
-                <dt>key</dt>
-                <dd>{keyLabel}</dd>
-              </div>
-              <div>
-                {/* Labeled `host`, not `client`: this is the origin hostname
+      <div className="request-detail-grid grid min-h-0 flex-1 items-stretch gap-0 max-[1024px]:flex-none max-md:flex max-md:flex-col">
+        <aside className="flex min-h-0 min-w-0 flex-col border-r border-border bg-surface-1 max-[1024px]:border-r-0 max-[1024px]:border-b max-md:order-2">
+          <div className="border-b border-border px-3.5 py-4 max-[1200px]:px-3 max-md:py-0">
+            <DetailSection title="Summary">
+              <dl className="detail-meta-list">
+                <div>
+                  <dt>method</dt>
+                  <dd>{req.method}</dd>
+                </div>
+                <div>
+                  <dt>endpoint</dt>
+                  <dd className="mono">{req.endpoint}</dd>
+                </div>
+                <div>
+                  <dt>status</dt>
+                  <dd className={statusColor}>
+                    {req.statusCode} {ok ? 'OK' : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>stream</dt>
+                  <dd>{streamedLabel(req)}</dd>
+                </div>
+                <div>
+                  <dt>key</dt>
+                  <dd>{keyLabel}</dd>
+                </div>
+                <div>
+                  {/* Labeled `host`, not `client`: this is the origin hostname
                     derived from request headers. The Attribution section below
                     has its own `client` (req.clientName), and two rows in the
                     same rail sharing one label meant different things. */}
-                <dt>host</dt>
-                <dd>{clientLabel ?? '—'}</dd>
-              </div>
-              <div>
-                <dt>date</dt>
-                <dd className="mono">{formatWhen(req.startedAt)}</dd>
-              </div>
-            </dl>
+                  <dt>host</dt>
+                  <dd>{clientLabel ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>date</dt>
+                  <dd className="mono">{formatWhen(req.startedAt)}</dd>
+                </div>
+              </dl>
+            </DetailSection>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 max-[1200px]:px-3 [&>div:first-child]:mt-0 [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 max-[1200px]:px-3 max-md:overflow-visible max-md:px-0 max-md:py-0 max-md:[&>section]:px-3 [&>section:first-child]:mt-0 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0">
             {hasAttribution ? (
-              <div className={railSectionDivider}>
-                <div className={railSectionTitle}>Attribution</div>
+              <DetailSection title="Attribution" className={railSectionDivider}>
                 <dl className="detail-meta-list">
                   <div>
                     <dt>client</dt>
@@ -275,13 +290,13 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                   <div>
                     <dt>session</dt>
                     <dd>
-                      {req.sessionId ? (
+                      {sessionId ? (
                         <Link
-                          to="/requests"
-                          search={{ session: req.sessionId }}
+                          to="/sessions/$id"
+                          params={{ id: req.id }}
                           className="font-mono text-info no-underline hover:text-fg"
                         >
-                          {req.sessionId}
+                          {sessionId}
                         </Link>
                       ) : (
                         '—'
@@ -291,13 +306,13 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                   <div>
                     <dt>related</dt>
                     <dd>
-                      {req.sessionId ? (
+                      {sessionId ? (
                         <Link
-                          to="/requests"
-                          search={{ session: req.sessionId }}
+                          to="/sessions/$id"
+                          params={{ id: req.id }}
                           className="font-mono text-info no-underline hover:text-fg"
                         >
-                          other requests in this session
+                          view session history
                         </Link>
                       ) : (
                         '—'
@@ -305,15 +320,14 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                     </dd>
                   </div>
                 </dl>
-              </div>
+              </DetailSection>
             ) : null}
 
-            <div className={railSectionDivider}>
-              <div className={railSectionTitle}>Model</div>
+            <DetailSection title="Model" className={railSectionDivider}>
               <dl className="detail-meta-list">
                 <div>
                   <dt>requested</dt>
-                  <dd>{req.routingRequestedModel ?? requestPayload.model ?? '—'}</dd>
+                  <dd>{req.routingRequestedModel ?? requestPayload.model ?? missingDetailValue}</dd>
                 </div>
                 <div>
                   <dt>served</dt>
@@ -322,54 +336,19 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                 <div>
                   <dt>rewrite</dt>
                   <dd>
-                    {deriveRewriteLabel(
-                      req.routingRequestedModel ?? requestPayload.model,
-                      req.routingRoutedModel ?? req.model,
-                      resHeaders,
-                    ) ?? '—'}
+                    {hasCompleteDetail
+                      ? (deriveRewriteLabel(
+                          req.routingRequestedModel ?? requestPayload.model,
+                          req.routingRoutedModel ?? req.model,
+                          resHeaders,
+                        ) ?? '—')
+                      : missingDetailValue}
                   </dd>
                 </div>
               </dl>
-            </div>
+            </DetailSection>
 
-            {req.compressionStatus ? (
-              <div className={railSectionDivider}>
-                <div className={railSectionTitle}>Context Compression</div>
-                <dl className="detail-meta-list">
-                  <div>
-                    <dt>status</dt>
-                    <dd>{req.compressionStatus}</dd>
-                  </div>
-                  {req.compressionPolicyName ? (
-                    <div>
-                      <dt>policy</dt>
-                      <dd>{req.compressionPolicyName}</dd>
-                    </div>
-                  ) : null}
-                  {req.compressionInputTokens != null ? (
-                    <div>
-                      <dt>before</dt>
-                      <dd>{req.compressionInputTokens.toLocaleString()} tokens</dd>
-                    </div>
-                  ) : null}
-                  {req.compressionOutputTokens != null ? (
-                    <div>
-                      <dt>after</dt>
-                      <dd>{req.compressionOutputTokens.toLocaleString()} tokens</dd>
-                    </div>
-                  ) : null}
-                  {req.compressionElapsedMs != null ? (
-                    <div>
-                      <dt>sidecar</dt>
-                      <dd>{formatDuration(req.compressionElapsedMs)}</dd>
-                    </div>
-                  ) : null}
-                </dl>
-              </div>
-            ) : null}
-
-            <div className={railSectionDivider}>
-              <div className={railSectionTitle}>Routing</div>
+            <DetailSection title="Routing" className={railSectionDivider} hint={req.routingRuleName ?? undefined}>
               {isRouted ? (
                 <dl className="detail-meta-list">
                   {req.routingRuleName ? (
@@ -435,32 +414,22 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                   ) : null}
                 </dl>
               ) : (
-                /* Previously this section always rendered nine rows, which for an
-                   unrouted request meant six or seven em-dashes plus two
-                   fabricated values: `authorization: default` (asserted even when
-                   the `auth` row above showed `—`) and `target: llama_swap`
-                   (asserted for requests with no target at all). */
-                <div className="mono text-[11px] text-fg-dim">no routing rule matched</div>
+                <div className="mono text-[11px] text-fg-dim">
+                  {isMetadataLoading ? <ShimmerText text="loading routing detail…" /> : 'no routing rule matched'}
+                </div>
               )}
-            </div>
+            </DetailSection>
 
-            <div className={railSectionDivider}>
-              <div className={railSectionTitle}>Timing</div>
+            <DetailSection title="Timing" className={railSectionDivider}>
               <dl className="detail-meta-list">
-                {/* `queue` is gone: analyzeTiming() initialises queueMs to null
-                    and never assigns it, so the row could only ever render `—`.
-                    `ttft` is gone too: it was assigned the prefill value
-                    verbatim, so the two rows always printed the same number.
-                    `prefill` is what llama.cpp's `prompt_ms` actually measures —
-                    real TTFT would also include queue and network time, which we
-                    don't capture for logged requests. */}
+                {/* prefill is llama.cpp `prompt_ms`; real TTFT needs queue/network time we don't capture. */}
                 <div>
                   <dt>prefill</dt>
-                  <dd>{timing.prefillMs != null ? formatDuration(timing.prefillMs) : '—'}</dd>
+                  <dd>{timing.prefillMs != null ? formatDuration(timing.prefillMs) : missingDetailValue}</dd>
                 </div>
                 <div>
                   <dt>decode</dt>
-                  <dd>{timing.decodeMs != null ? formatDuration(timing.decodeMs) : '—'}</dd>
+                  <dd>{timing.decodeMs != null ? formatDuration(timing.decodeMs) : missingDetailValue}</dd>
                 </div>
                 <div>
                   <dt>total</dt>
@@ -468,20 +437,53 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                 </div>
                 <div>
                   <dt>close</dt>
-                  <dd>{timing.streamCloseMs != null ? formatDuration(timing.streamCloseMs) : '—'}</dd>
+                  <dd>{timing.streamCloseMs != null ? formatDuration(timing.streamCloseMs) : missingDetailValue}</dd>
+                </div>
+                <div className="md:hidden">
+                  <dt>total tokens</dt>
+                  <dd>{req.totalTokens?.toLocaleString() ?? '—'}</dd>
+                </div>
+                <div className="md:hidden">
+                  <dt>tok/s</dt>
+                  <dd>{tokPerSec?.toLocaleString() ?? '—'}</dd>
                 </div>
               </dl>
+            </DetailSection>
+          </div>
+          {hasCostInfo ? (
+            <div className="border-t border-border px-3 md:hidden">
+              <DetailSection title="Cost">
+                <dl className="detail-meta-list">
+                  <div>
+                    <dt>cache write</dt>
+                    <dd>{req.cacheCreationTokens?.toLocaleString() ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>cache read</dt>
+                    <dd>{req.cacheReadTokens?.toLocaleString() ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>cost</dt>
+                    <dd>{req.costUsd != null ? formatCostUsd(req.costUsd) : '—'}</dd>
+                  </div>
+                </dl>
+              </DetailSection>
             </div>
+          ) : null}
+          <div className="border-t border-border px-3 md:hidden">
+            <DetailSection title="Request ID">
+              <div className="flex items-center gap-2">
+                <span className="mono min-w-0 break-all text-xs">{req.id}</span>
+                <CopyButton text={req.id} label="copy" ariaLabel="Copy request ID" />
+              </div>
+            </DetailSection>
           </div>
         </aside>
 
-        <div className="flex min-h-0 min-w-0 flex-col gap-0">
-          <div className="border-r border-b border-border bg-surface-1 max-[1024px]:border-r-0 max-[1024px]:border-t max-[1024px]:border-t-border">
-            {/* The endpoint cell that used to lead this strip is gone: it
-                repeated the page h1 at 22px, so the duplicate was louder than
-                the original. What remains is a uniform six-metric band. */}
-            <div className="grid min-h-[72px] grid-cols-6 max-[1500px]:grid-cols-3 max-[1024px]:grid-cols-2">
-              <div className={statMetricCell}>
+        <div className="flex min-h-0 min-w-0 flex-col gap-0 max-md:order-1">
+          <div className="border-r border-b border-border bg-surface-1 max-[1024px]:border-r-0 max-[1024px]:border-t max-[1024px]:border-t-border max-md:border-t-0">
+            <div className="grid min-h-[72px] grid-cols-6 max-[1500px]:grid-cols-3 max-[1024px]:grid-cols-2 max-md:grid-cols-3">
+              <div className={cn(statMetricCell, 'max-md:hidden')}>
                 <div className={endpointMetricLabel}>status</div>
                 <div className={cn(endpointMetricValue, statusColor)}>{req.statusCode}</div>
               </div>
@@ -493,7 +495,7 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                 <div className={endpointMetricLabel}>tok-out</div>
                 <div className={endpointMetricValue}>{req.completionTokens?.toLocaleString() ?? '—'}</div>
               </div>
-              <div className={statMetricCell}>
+              <div className={cn(statMetricCell, 'max-md:hidden')}>
                 <div className={endpointMetricLabel}>total</div>
                 <div className={endpointMetricValue}>{req.totalTokens?.toLocaleString() ?? '—'}</div>
               </div>
@@ -501,29 +503,35 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
                 <div className={endpointMetricLabel}>duration</div>
                 <div className={endpointMetricValue}>{formatDuration(req.durationMs)}</div>
               </div>
-              <div className={cn(statMetricCell, 'border-r-0')}>
+              <div className={cn(statMetricCell, 'border-r-0 max-md:hidden')}>
                 <div className={endpointMetricLabel}>tok/s</div>
                 <div className={endpointMetricValue}>{tokPerSec?.toLocaleString() ?? '—'}</div>
               </div>
             </div>
           </div>
 
-          {req.streamed && req.completionTokens ? (
-            <RequestTokenTrace
-              durationMs={req.durationMs}
-              completionTokens={req.completionTokens}
-              tokPerSec={tokPerSec}
-              prefillMs={timing.prefillMs}
-              decodeMs={timing.decodeMs}
-            />
+          {(req.streamed && req.completionTokens) ||
+          req.firstOutputMs != null ||
+          timing.prefillMs != null ||
+          timing.decodeMs != null ? (
+            <div className="max-md:order-3">
+              <RequestTokenTrace
+                durationMs={req.durationMs}
+                completionTokens={req.completionTokens}
+                streamed={req.streamed}
+                tokPerSec={tokPerSec}
+                prefillMs={timing.prefillMs}
+                decodeMs={timing.decodeMs}
+                firstOutputMs={req.firstOutputMs}
+                outputSpanMs={req.outputSpanMs}
+              />
+            </div>
           ) : null}
 
           {req.error ? (
-            <section className="panel !rounded-none !border-l-0 !border-r border-r-border !border-b-0 !bg-surface-1">
+            <section className="panel !rounded-none !border-l-0 !border-r border-r-border !border-b-0 !bg-surface-1 max-md:order-1">
               <div className="panel-head bg-surface-1 px-4">
-                <span className="panel-title" style={{ color: 'var(--err)' }}>
-                  Error
-                </span>
+                <span className="panel-title text-err">Error</span>
               </div>
               <pre className="m-0 whitespace-pre-wrap break-all px-3.5 py-3.5 font-mono text-xs leading-[1.5] text-err border-b-1 border-border">
                 {req.error}
@@ -531,40 +539,12 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
             </section>
           ) : null}
 
-          <section className="panel !rounded-none !border-l-0 !border-r border-r-border !border-b-0 !bg-surface-1 flex min-h-0 flex-1 flex-col">
-            <div className="panel-head bg-surface-1 px-4">
-              <span className="panel-title">Payloads</span>
-              <span className="panel-sub">request • response</span>
-              <span className="panel-sub ml-auto">{byteSize(req.requestBody ?? '')} on the wire</span>
-            </div>
-            <div className="grid min-h-0 flex-1 grid-cols-2 items-stretch max-[1024px]:grid-cols-1">
-              <RequestPayloadPane
-                key={`${req.id}-request`}
-                title="Request"
-                subtitle={`${byteSize(req.requestBody ?? '')} • ${requestPayload.messagesCount} messages${requestPayload.toolsCount > 0 ? ` • ${requestPayload.toolsCount} tools` : ''} • ${req.promptTokens?.toLocaleString() ?? '—'} tok`}
-                body={req.requestBody ?? ''}
-                headers={reqHeaders}
-                mode="pretty"
-              />
-              <RequestPayloadPane
-                key={`${req.id}-response`}
-                title="Response"
-                subtitle={`${req.streamed ? 'SSE' : 'body'} • ${byteSize(req.responseBody ?? '')} • ${req.completionTokens?.toLocaleString() ?? '—'} tok`}
-                body={responseAnalysis.displayBody}
-                headers={resHeaders}
-                mode={responseAnalysis.isSse ? 'sse' : responseAnalysis.isJson ? 'pretty' : 'raw'}
-                sseStream={parsedSse}
-              />
-            </div>
-          </section>
+          <div className="flex min-h-0 flex-1 flex-col max-md:order-2">
+            <RequestPayloadsPanel request={req} state={payloads} analysis={payloadAnalysis} onRetry={onRetryPayloads} />
+          </div>
         </div>
 
-        {/* The sidecar carries only what appears nowhere else. Its Tokens tiles
-            duplicated the metric strip (and disagreed with it — the strip used
-            toLocaleString while these used a compact formatter, so a 24,000-token
-            prompt read "24,000" and "24k" at the same time), and its Phases list
-            repeated five of the rail's six Timing rows verbatim while being
-            hidden entirely below 1500px. */}
+        {/* The sidecar carries only what appears nowhere else on the page. */}
         <aside className="request-detail-sidecar min-w-0 bg-surface-2 px-3.5 py-3">
           {hasCostInfo ? (
             <section>
@@ -597,7 +577,7 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
             <div className="mono wrap-anywhere text-xs text-fg">{req.id}</div>
           </section>
 
-          <section className={`${railSectionDivider} grid gap-2`}>
+          <section className={cn(railSectionDivider, 'grid gap-2')}>
             <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint">Actions</div>
             <CopyButton
               text={getRequestDetailUrl()}
@@ -609,7 +589,10 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
             <button
               type="button"
               className="btn btn-ghost btn-sm w-full justify-start"
-              onClick={() => downloadRequestJsonl(req)}
+              disabled={!hasCompleteDetail}
+              onClick={() => {
+                if (payloadData) downloadRequestJsonl({ ...req, ...payloadData })
+              }}
             >
               <Download className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
               Download .jsonl
@@ -618,6 +601,36 @@ export function RequestDetailContent({ req, prevId, nextId, isPrevPending, isNex
         </aside>
       </div>
     </>
+  )
+}
+
+function DetailSection({
+  title,
+  hint,
+  className,
+  children,
+}: {
+  title: string
+  hint?: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <ResponsiveDisclosure desktopMinWidth={768} render={<section />} className={className}>
+      <div className="mb-2.5 hidden font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint md:block">
+        {title}
+      </div>
+      <ResponsiveDisclosureTrigger className="responsive-disclosure-trigger flex min-h-11 w-full items-center gap-2 text-left font-mono text-xs text-fg md:hidden">
+        <span>{title}</span>
+        {hint ? <span className="min-w-0 truncate text-fg-dim">· {hint}</span> : null}
+        <span className="responsive-disclosure-chevron ml-auto" aria-hidden="true">
+          <ChevronDown size={16} />
+        </span>
+      </ResponsiveDisclosureTrigger>
+      <ResponsiveDisclosurePanel>
+        <div className="max-md:pb-3">{children}</div>
+      </ResponsiveDisclosurePanel>
+    </ResponsiveDisclosure>
   )
 }
 
@@ -686,6 +699,8 @@ function downloadRequestJsonl(req: ApiRequestDetail) {
     promptTokens: req.promptTokens,
     completionTokens: req.completionTokens,
     totalTokens: req.totalTokens,
+    firstOutputMs: req.firstOutputMs,
+    outputSpanMs: req.outputSpanMs,
     requestHeaders: req.requestHeaders,
     responseHeaders: req.responseHeaders,
     requestBody: req.requestBody,
@@ -719,4 +734,10 @@ function downloadRequestJsonl(req: ApiRequestDetail) {
 
 function getRequestDetailUrl() {
   return typeof window === 'undefined' ? '' : window.location.href
+}
+
+function streamedLabel(req: { streamed: boolean; endpoint: string }): string {
+  if (!req.streamed) return 'no'
+  if (req.endpoint === '/v1/realtime') return 'yes • WebSocket'
+  return 'yes • SSE'
 }

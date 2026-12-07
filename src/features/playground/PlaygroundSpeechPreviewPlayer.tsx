@@ -2,7 +2,7 @@ import { Download, Pause, Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Tooltip } from '../../components/Tooltip'
 import { cn } from '../../lib/cn'
-import { buildWaveformPeaks, formatSpeechClock } from './playgroundSpeechUtils'
+import { audioFormatFromUrl, buildWaveformPeaks, formatSpeechClock } from './playgroundSpeechUtils'
 
 const WAVEFORM_BAR_WIDTH = 4
 const WAVEFORM_BAR_GAP = 3
@@ -14,9 +14,33 @@ type Props = {
   onDownload: () => void
   autoPlay?: boolean
   onEnded?: () => void
+  /** Article chunks show the clock across the whole article, not the chunk. */
+  clockOffsetSec?: number
+  totalLabel?: string
+  /** Overrides the format read from a data: URL (blob: URLs carry none). */
+  format?: string
+  /** Wall-clock ms when this audio started playing elsewhere (realtime Web Audio); the player mirrors that playback. */
+  liveStartedAt?: number | null
+  /** Stops the external playback; called when the user takes over the player. */
+  onStopLive?: () => void
+  /** More audio is still arriving, so reaching the current end does not end live playback. */
+  streaming?: boolean
 }
 
-export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, autoPlay = false, onEnded }: Props) {
+export function PlaygroundSpeechPreviewPlayer({
+  src,
+  durationHint,
+  onDownload,
+  autoPlay = false,
+  onEnded,
+  clockOffsetSec = 0,
+  totalLabel,
+  format: formatOverride,
+  liveStartedAt = null,
+  onStopLive,
+  streaming = false,
+}: Props) {
+  const format = formatOverride ?? audioFormatFromUrl(src)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const waveformRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
@@ -26,11 +50,15 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
   const [isPlaying, setIsPlaying] = useState(false)
   const [buffer, setBuffer] = useState<AudioBuffer | null>(null)
   const [waveformWidth, setWaveformWidth] = useState(0)
+  const [liveDone, setLiveDone] = useState(false)
+  const live = liveStartedAt != null && !liveDone
+  const showPlaying = isPlaying || live
 
+  // The hint often arrives after autoplay has started (duration is measured
+  // asynchronously), so only adopt it; playback state is owned by the <audio>
+  // events. Callers remount the player per src, except a streaming realtime reply whose src grows in place.
   useEffect(() => {
-    setDuration(durationHint ?? 0)
-    setCurrentTime(0)
-    setIsPlaying(false)
+    if (durationHint != null) setDuration(durationHint)
   }, [durationHint])
 
   useEffect(() => {
@@ -49,6 +77,7 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
     let cancelled = false
 
     async function decodeWaveform() {
+      let ctx: AudioContext | null = null
       try {
         const res = await fetch(src)
         const buffer = await res.arrayBuffer()
@@ -56,17 +85,15 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
           window.AudioContext ||
           (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
         if (!AudioCtx) return
-        const ctx = new AudioCtx()
+        ctx = new AudioCtx()
         const decoded = await ctx.decodeAudioData(buffer.slice(0))
-        if (cancelled) {
-          void ctx.close()
-          return
-        }
+        if (cancelled) return
         setBuffer(decoded)
         if (!durationHint && Number.isFinite(decoded.duration)) setDuration(decoded.duration)
-        void ctx.close()
       } catch {
         if (!cancelled) setBuffer(null)
+      } finally {
+        void ctx?.close()
       }
     }
 
@@ -111,6 +138,7 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
     onEndedRef.current = onEnded
   }, [onEnded])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: autoplay again whenever a new src loads
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !autoPlay) return
@@ -132,12 +160,38 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
     }
   }, [isPlaying])
 
-  const barCount = useMemo(() => {
-    const usableWidth = Math.max(waveformWidth - WAVEFORM_SIDE_PADDING, 0)
-    const barSpan = WAVEFORM_BAR_WIDTH + WAVEFORM_BAR_GAP
-    if (usableWidth <= 0) return 48
-    return Math.max(1, Math.floor((usableWidth + WAVEFORM_BAR_GAP) / barSpan))
-  }, [waveformWidth])
+  // shortcut: progress follows wall-clock time, so a playback underrun makes it run slightly ahead of the audio.
+  useEffect(() => {
+    if (!live || liveStartedAt == null) return
+    let raf = 0
+    const tick = () => {
+      const elapsed = Math.max(0, (Date.now() - liveStartedAt) / 1000)
+      if (streaming) {
+        setCurrentTime(duration > 0 ? Math.min(elapsed, duration) : elapsed)
+        raf = requestAnimationFrame(tick)
+        return
+      }
+      if (duration > 0 && elapsed >= duration) {
+        setCurrentTime(duration)
+        setLiveDone(true)
+        return
+      }
+      setCurrentTime(elapsed)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [live, liveStartedAt, duration, streaming])
+
+  // Taking over the player stops the mirrored playback so the two never overlap.
+  const takeOver = useCallback(() => {
+    if (!live) return false
+    setLiveDone(true)
+    onStopLive?.()
+    return true
+  }, [live, onStopLive])
+
+  const barCount = waveformBarCount(waveformWidth)
 
   const peaks = useMemo(() => {
     if (!buffer) return []
@@ -145,19 +199,20 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
   }, [buffer, barCount])
 
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0
-  const activeBars = useMemo(() => Math.round(progress * peaks.length), [progress, peaks.length])
+  const activeBars = Math.round(progress * peaks.length)
 
   const seekToClientX = useCallback(
     (clientX: number) => {
       const audio = audioRef.current
       const node = waveformRef.current
       if (!audio || !node || duration <= 0) return
+      takeOver()
       const rect = node.getBoundingClientRect()
       const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1)
       audio.currentTime = ratio * duration
       setCurrentTime(audio.currentTime)
     },
-    [duration],
+    [duration, takeOver],
   )
 
   const onPointerDown = useCallback(
@@ -178,10 +233,10 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
 
   const togglePlayback = useCallback(async () => {
     const audio = audioRef.current
-    if (!audio) return
+    if (!audio || takeOver()) return
     if (audio.paused) await audio.play()
     else audio.pause()
-  }, [])
+  }, [takeOver])
 
   return (
     <div className="rounded border border-border bg-surface-1 p-2.5">
@@ -192,9 +247,9 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
           type="button"
           className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-on shadow-[0_0_18px_color-mix(in_srgb,var(--accent)_20%,transparent)] transition-[opacity,transform] duration-100 hover:opacity-90 active:scale-[0.96]"
           onClick={togglePlayback}
-          aria-label={isPlaying ? 'Pause' : 'Play'}
+          aria-label={showPlaying ? 'Pause' : 'Play'}
         >
-          {isPlaying ? (
+          {showPlaying ? (
             <Pause className="size-3.5 shrink-0" strokeWidth={2.5} />
           ) : (
             <Play className="size-3.5 shrink-0" strokeWidth={2.5} />
@@ -202,7 +257,7 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
         </button>
 
         <span className="mono min-w-[6.5rem] text-[11px] text-fg-dim">
-          {formatSpeechClock(currentTime)} / {formatSpeechClock(duration || 0)}
+          {formatSpeechClock(clockOffsetSec + currentTime)} / {totalLabel ?? formatSpeechClock(duration || 0)}
         </span>
 
         <div
@@ -220,6 +275,7 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
           onKeyDown={(e) => {
             const audio = audioRef.current
             if (!audio || duration <= 0) return
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') takeOver()
             if (e.key === 'ArrowLeft') {
               e.preventDefault()
               audio.currentTime = Math.max(0, audio.currentTime - 2)
@@ -245,23 +301,25 @@ export function PlaygroundSpeechPreviewPlayer({ src, durationHint, onDownload, a
           />
         </div>
 
-        <div className="flex w-8 shrink-0 flex-col items-stretch gap-1">
-          <span className="flex h-5 w-8 items-center justify-center rounded border border-border bg-surface-2 font-mono text-[10px] uppercase tracking-[0.08em] text-fg-dim">
-            mp3
-          </span>
-
-          <Tooltip label="Download">
-            <button
-              type="button"
-              className="flex h-8 w-8 items-center justify-center rounded-sm bg-surface-2 text-fg-dim transition-[background-color,color,transform] duration-100 hover:bg-surface-3 hover:text-fg active:scale-[0.96]"
-              onClick={onDownload}
-              aria-label="Download audio"
-            >
-              <Download className="size-3.5 shrink-0" strokeWidth={2} />
-            </button>
-          </Tooltip>
-        </div>
+        <Tooltip label="Download">
+          <button
+            type="button"
+            className="flex h-7 shrink-0 items-center gap-1 rounded-sm bg-surface-2 px-2 font-mono text-[10px] text-fg-dim transition-[background-color,color,transform] duration-100 hover:bg-surface-3 hover:text-fg active:scale-[0.96]"
+            onClick={onDownload}
+            aria-label="Download audio"
+          >
+            {format}
+            <Download className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   )
+}
+
+function waveformBarCount(waveformWidth: number): number {
+  const usableWidth = Math.max(waveformWidth - WAVEFORM_SIDE_PADDING, 0)
+  const barSpan = WAVEFORM_BAR_WIDTH + WAVEFORM_BAR_GAP
+  if (usableWidth <= 0) return 48
+  return Math.max(1, Math.floor((usableWidth + WAVEFORM_BAR_GAP) / barSpan))
 }

@@ -1,49 +1,59 @@
 import {
   keepPreviousData,
+  queryOptions,
+  type UseInfiniteQueryResult,
+  type UseMutationResult,
+  type UseQueryResult,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
-  type UseInfiniteQueryResult,
-  type UseMutationResult,
-  type UseQueryResult,
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import type { InferOutput } from 'valibot'
+import { qk } from './query-keys'
+import type { RequestTimeFilter } from './request-timeframe'
+import { invalidateRequestKeyNames } from './request-cache-updates'
+import { REQUESTS_PAGE_SIZE, type RequestListQuery, type RequestsList, type RequestsPage } from './request-query-data'
+
+export { qk } from './query-keys'
+export { REQUESTS_PAGE_SIZE } from './request-query-data'
+
 import {
-  api,
   type ApiGpuSnapshot,
   type ApiHealth,
-  type ApiHistogramBucket,
   type ApiKeyCreated,
   type ApiKeyDetail,
   type ApiKeyItem,
   type ApiModel,
+  type ApiModelActivity,
   type ApiModelDetail,
   type ApiModelEvent,
   type ApiRequest,
-  type ApiRequestDetail,
   type ApiRequestStats,
-  type ApiSystemStatus,
   type ApiFleetResponse,
+  type ApiSystemStatus,
+  type ApiUsageReport,
+  type ApiUsageSummary,
   type AttributionSettings,
-  type ModelAliasItem,
+  api,
   type McpRelay,
   type ModelAccessMode,
   type PrivacySettings,
   type RoutingRule,
-  type ContextCompressionPolicy,
+  type UpdateUsagePanelSettingsBody,
   type UpstreamCredential,
-  type RequestLimits,
+  type UsagePanelSettings,
+  type UsagePeriodDays,
 } from './api'
 import type { CreateApiKeyBody } from './schemas/api-key'
-import type { CreateModelAliasBody, UpdateModelAliasBody } from './schemas/model-alias'
 import type { CreateMcpRelayBody } from './schemas/mcp-relay'
+import type { RequestMetadataResponseSchema } from './schemas/request'
 import type { CreateRoutingRuleBody, UpdateRoutingRuleBody } from './schemas/routing-rule'
-import type {
-  UpdateAttributionSettingsBody,
-  UpdatePrivacySettingsBody,
-  UpdateRequestLimitsBody,
-} from './schemas/settings'
+import type { UpdateAttributionSettingsBody, UpdatePrivacySettingsBody } from './schemas/settings'
+import { type ApiSystemTelemetry, isLiveAppendRange, type SystemTelemetryRange } from './schemas/system'
+import type { SystemThresholds, UpdateSystemThresholdsBody } from './schemas/system-thresholds'
+import type { CreateUpstreamCredentialBody, UpstreamCredentialListResponse } from './schemas/upstream-credential'
 
 export const POLL_MS = 5_000
 export const FALLBACK_POLL_MS = 60_000
@@ -56,38 +66,10 @@ function toastMutationError(title: string, error: Error) {
   toast.error(title, { description: error.message })
 }
 
-export const qk = {
-  health: ['health'] as const,
-  fleet: ['fleet'] as const,
-  systemStatus: ['system'] as const,
-  models: ['models'] as const,
-  requests: ['requests'] as const,
-  requestsList: ['requests', 'list'] as const,
-  requestsRecent: (limit: number) => ['requests', 'recent', limit] as const,
-  requestStats: ['requests', 'stats'] as const,
-  requestHistogram: ['requests', 'histogram'] as const,
-  gpu: ['gpu'] as const,
-  modelTimeline: ['model-timeline'] as const,
-  request: (id: string) => ['requests', id] as const,
-  modelDetail: (id: string) => ['models', id] as const,
-  keys: ['keys'] as const,
-  keyDetail: (id: string) => ['keys', id] as const,
-  aliases: ['aliases'] as const,
-  routingRules: ['routing-rules'] as const,
-  contextCompressionPolicies: ['context-compression-policies'] as const,
-  mcpRelays: ['mcp-relays'] as const,
-  upstreamCredentials: ['upstream-credentials'] as const,
-  attributionSettings: ['settings', 'attribution'] as const,
-  privacySettings: ['settings', 'privacy'] as const,
-  requestLimits: ['settings', 'request-limits'] as const,
-}
-
-// ---- queries ----
-
 export function useHealth(): UseQueryResult<ApiHealth> {
   return useQuery({
     queryKey: qk.health,
-    queryFn: () => api.health(),
+    queryFn: ({ signal }) => api.health({ signal }),
   })
 }
 
@@ -99,10 +81,23 @@ export function useFleet(windowDays?: number): UseQueryResult<ApiFleetResponse> 
   })
 }
 
-export function useSystemStatus(): UseQueryResult<ApiSystemStatus> {
+export function useSystemStatus(options: { refetchIntervalMs?: number } = {}): UseQueryResult<ApiSystemStatus> {
   return useQuery({
     queryKey: qk.systemStatus,
-    queryFn: () => api.systemStatus(),
+    queryFn: ({ signal }) => api.systemStatus({ signal }),
+    refetchInterval: options.refetchIntervalMs ?? false,
+  })
+}
+
+// Short ranges get live points appended from /api/events; downsampled long ranges refetch instead.
+const SYSTEM_TELEMETRY_LONG_RANGE_REFETCH_MS = 60_000
+
+export function useSystemTelemetry(range: SystemTelemetryRange): UseQueryResult<ApiSystemTelemetry> {
+  return useQuery({
+    queryKey: qk.systemTelemetry(range),
+    queryFn: ({ signal }) => api.systemTelemetry(range, { signal }),
+    refetchInterval: isLiveAppendRange(range) ? false : SYSTEM_TELEMETRY_LONG_RANGE_REFETCH_MS,
+    placeholderData: (previous) => previous,
   })
 }
 
@@ -125,10 +120,6 @@ export function useRunningModels() {
   return useModels((models) => models.filter((m) => m.running))
 }
 
-export function useRunningCount() {
-  return useModels((models) => models.filter((m) => m.running).length)
-}
-
 export function useModelCounts() {
   return useModels((models) => ({
     running: models.filter((m) => m.running && m.kind === 'local').length,
@@ -139,15 +130,36 @@ export function useModelCounts() {
 export function useRequestStats(): UseQueryResult<ApiRequestStats> {
   return useQuery({
     queryKey: qk.requestStats,
-    queryFn: () => api.requestStats(),
+    queryFn: ({ signal }) => api.requestStats({ signal }),
     refetchInterval: FALLBACK_POLL_MS,
   })
 }
 
-export function useRequestHistogram(): UseQueryResult<Array<ApiHistogramBucket>> {
+/** Usage aggregates move slowly; poll rather than refetch on every request event. */
+const USAGE_POLL_MS = 30_000
+
+export function useUsageReport(days: UsagePeriodDays): UseQueryResult<ApiUsageReport> {
   return useQuery({
-    queryKey: qk.requestHistogram,
-    queryFn: () => api.requestHistogram().then((r) => r.buckets),
+    queryKey: qk.usageReport(days),
+    queryFn: () => api.usage(days),
+    refetchInterval: USAGE_POLL_MS,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useUsageSummary(): UseQueryResult<ApiUsageSummary> {
+  return useQuery({
+    queryKey: qk.usageSummary,
+    queryFn: () => api.usageSummary(),
+    refetchInterval: USAGE_POLL_MS,
+  })
+}
+
+export function useRequestHistogram(filters?: RequestListQuery, status: 'all' | 'ok' | 'err' = 'all') {
+  return useQuery({
+    queryKey: [...qk.requestHistogram, filters, status],
+    queryFn: ({ signal }) =>
+      api.requestHistogram({ filters, status: status === 'all' ? undefined : status }, { signal }),
     refetchInterval: FALLBACK_POLL_MS,
   })
 }
@@ -155,14 +167,23 @@ export function useRequestHistogram(): UseQueryResult<Array<ApiHistogramBucket>>
 export function useGpu(): UseQueryResult<ApiGpuSnapshot> {
   return useQuery({
     queryKey: qk.gpu,
-    queryFn: () => api.gpu(),
+    queryFn: ({ signal }) => api.gpu({ signal }),
   })
 }
 
-export function useModelTimeline(): UseQueryResult<Array<ApiModelEvent>> {
+export function useModelTimeline(windowMs: number): UseQueryResult<Array<ApiModelEvent>> {
   return useQuery({
-    queryKey: qk.modelTimeline,
-    queryFn: () => api.modelTimeline().then((r) => r.events),
+    queryKey: qk.modelTimelineWindow(windowMs),
+    queryFn: ({ signal }) => api.modelTimeline(windowMs, { signal }).then((r) => r.events),
+    refetchInterval: FALLBACK_POLL_MS,
+    placeholderData: (previous) => previous,
+  })
+}
+
+export function useModelActivity(windowMs: number): UseQueryResult<ApiModelActivity> {
+  return useQuery({
+    queryKey: qk.modelActivityWindow(windowMs),
+    queryFn: ({ signal }) => api.modelActivity(windowMs, { signal }),
     refetchInterval: FALLBACK_POLL_MS,
   })
 }
@@ -175,51 +196,147 @@ export function useModelDetail(id: string): UseQueryResult<ApiModelDetail> {
   })
 }
 
+// Keyed on `running` so the levels load once the model starts.
+export function useModelReasoningEffort(id: string, running: boolean): UseQueryResult<Array<string> | null> {
+  return useQuery({
+    queryKey: qk.modelReasoningEffort(id, running),
+    queryFn: async () => (await api.getModelReasoningEffort(id)).levels,
+    enabled: id !== '' && running,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+}
+
 export function useRecentRequests(limit = 10, includeMcp = false): UseQueryResult<Array<ApiRequest>> {
   return useQuery({
-    queryKey: [...qk.requestsRecent(limit), includeMcp] as const,
-    queryFn: () => api.listRequests({ limit, includeMcp }).then((r) => r.requests),
+    queryKey: qk.requestsRecent(limit, includeMcp),
+    queryFn: ({ signal }) =>
+      api.listRequests({ limit, includeMcp }, { signal, priority: 'low' }).then((r) => r.requests),
     refetchInterval: FALLBACK_POLL_MS,
   })
 }
 
-const PAGE_SIZE = 50
-
-type RequestsPage = { requests: Array<ApiRequest>; nextCursor: string | null }
-
-export function useRequestsList(): UseInfiniteQueryResult<{
-  pages: Array<RequestsPage>
-  pageParams: Array<unknown>
-}> {
+export function useRequestsList(
+  minutes: number[] = [],
+  status: 'all' | 'ok' | 'err' = 'all',
+  filters?: RequestListQuery,
+): UseInfiniteQueryResult<RequestsList> {
   return useInfiniteQuery({
-    queryKey: qk.requestsList,
-    queryFn: ({ pageParam }) =>
-      api.listRequests({ limit: PAGE_SIZE, cursor: pageParam ?? undefined, includeMcp: true }),
+    queryKey:
+      filters || minutes.length || status !== 'all'
+        ? [...qk.requestsFilteredList, minutes.join(','), status, filters]
+        : qk.requestsList,
+    queryFn: ({ pageParam, signal }) =>
+      api.listRequests(
+        {
+          limit: REQUESTS_PAGE_SIZE,
+          cursor: pageParam,
+          includeMcp: filters?.includeMcp ?? true,
+          minutes,
+          status: status === 'all' ? undefined : status,
+          filters,
+        },
+        { signal },
+      ),
+    refetchInterval:
+      filters?.timeframe && filters.timeframe !== 'all' && filters.timeframe !== 'custom' ? FALLBACK_POLL_MS : false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: RequestsPage) => last.nextCursor ?? undefined,
   })
 }
 
-type RequestDetailResult = {
-  request: ApiRequestDetail
-  prevId: string | null
-  nextId: string | null
-}
-
-export function useRequest(id: string): UseQueryResult<RequestDetailResult> {
+export function useRequestCount(filters: RequestListQuery, status: 'all' | 'ok' | 'err') {
+  // Sort order and page boundaries cannot affect a match count.
+  const { sortKey: _sortKey, sortDir: _sortDir, ...matching } = filters
   return useQuery({
-    queryKey: qk.request(id),
-    queryFn: () => api.getRequest(id),
-    staleTime: Number.POSITIVE_INFINITY,
-    placeholderData: keepPreviousData,
+    queryKey: [...qk.requestCount, matching, status],
+    queryFn: ({ signal }) => api.requestCount(matching, status, { signal }),
+    refetchInterval: FALLBACK_POLL_MS,
   })
 }
 
-export function useUpstreamCredentials(): UseQueryResult<{
-  credentials: Array<UpstreamCredential>
-  vaultEnabled: boolean
-  vaultStatus: 'ready' | 'missing_key' | 'key_too_short'
-}> {
+export function useRequestFilterOptions() {
+  return useQuery({
+    queryKey: qk.requestFilterOptions,
+    queryFn: ({ signal }) => api.requestFilterOptions({ signal }),
+    refetchInterval: FALLBACK_POLL_MS,
+  })
+}
+
+export function useRequestFilterCounts(filters: RequestTimeFilter & { includeMcp: boolean }) {
+  const { timeframe, from, to, includeMcp } = filters
+  return useQuery({
+    queryKey: [...qk.requestFilterCounts, { timeframe, from, to, includeMcp }],
+    queryFn: ({ signal }) => api.requestFilterCounts({ timeframe, from, to, includeMcp }, { signal }),
+    refetchInterval: FALLBACK_POLL_MS,
+    placeholderData: (prev) => prev,
+  })
+}
+
+type RequestDetailResult = InferOutput<typeof RequestMetadataResponseSchema>
+
+export function requestQueryOptions(id: string, priority: 'high' | 'low' = 'high') {
+  return queryOptions({
+    queryKey: qk.request(id),
+    queryFn: ({ signal }) => api.getRequestMetadata(id, { signal, priority }),
+    staleTime: 30_000,
+    gcTime: 60_000,
+  })
+}
+
+export function requestPayloadsQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: qk.requestPayloads(id),
+    queryFn: ({ signal }) => api.getRequestPayloads(id, { signal }),
+    staleTime: 30_000,
+    gcTime: 60_000,
+  })
+}
+
+export function useRequestPayloads(id: string) {
+  return useQuery(requestPayloadsQueryOptions(id))
+}
+
+export function useRequest(id: string): UseQueryResult<RequestDetailResult> {
+  const qc = useQueryClient()
+  return useQuery({
+    ...requestQueryOptions(id),
+    // Observer-only placeholder: never mark a summary as fully fetched detail.
+    placeholderData: () => {
+      const list = qc.getQueryData<RequestsList>(qk.requestsList)
+      let summary = list?.pages.flatMap((page) => page.requests).find((request) => request.id === id)
+      if (!summary) {
+        for (const [, filtered] of qc.getQueriesData<RequestsList>({ queryKey: qk.requestsFilteredList })) {
+          summary = filtered?.pages.flatMap((page) => page.requests).find((request) => request.id === id)
+          if (summary) break
+        }
+      }
+      if (!summary) {
+        for (const [, recent] of qc.getQueriesData<Array<ApiRequest>>({ queryKey: qk.requestsRecentRoot })) {
+          summary = recent?.find((request) => request.id === id)
+          if (summary) break
+        }
+      }
+      if (!summary) return undefined
+      return {
+        request: {
+          ...summary,
+          streamCloseMs: null,
+          prefillMs: null,
+          decodeMs: null,
+          firstOutputMs: null,
+          outputSpanMs: null,
+          routingRuleId: null,
+          routingRequestedModel: null,
+          routingRejectReason: null,
+        },
+        prevId: null,
+        nextId: null,
+      }
+    },
+  })
+}
+
+export function useUpstreamCredentials(): UseQueryResult<UpstreamCredentialListResponse> {
   return useQuery({
     queryKey: qk.upstreamCredentials,
     queryFn: () => api.listUpstreamCredentials(),
@@ -250,8 +367,6 @@ function mergeModelTransitions(models: Array<ApiModel>): Array<ApiModel> {
     return m
   })
 }
-
-// ---- mutations ----
 
 export function useLoadModel(): UseMutationResult<{ ok: true }, Error, string> {
   const qc = useQueryClient()
@@ -295,6 +410,21 @@ export function useUnloadModel(): UseMutationResult<{ ok: true }, Error, string>
   })
 }
 
+export function useSetInferencePaused(): UseMutationResult<{ paused: boolean }, Error, boolean> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (paused: boolean) => api.setInferencePaused(paused),
+    onSuccess: ({ paused }) => {
+      toast.success(paused ? 'Inference paused, all models unloaded' : 'Inference resumed')
+      invalidateKeys(qc, [qk.health, qk.models])
+    },
+    onError: (e, paused) => {
+      invalidateKeys(qc, [qk.health])
+      toastMutationError(paused ? 'Pause failed' : 'Resume failed', e)
+    },
+  })
+}
+
 export function useUnloadAll(): UseMutationResult<{ ok: true }, Error, void> {
   const qc = useQueryClient()
   return useMutation({
@@ -318,8 +448,6 @@ export function useUnloadAll(): UseMutationResult<{ ok: true }, Error, void> {
     },
   })
 }
-
-// ---- API keys ----
 
 export function useKeyDetail(id: string): UseQueryResult<ApiKeyDetail> {
   return useQuery({
@@ -354,7 +482,7 @@ export function useRenameApiKey(): UseMutationResult<{ ok: true }, Error, { id: 
   return useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.renameKey(id, name),
     onSuccess: () => {
-      invalidateKeys(qc, [qk.keys])
+      invalidateRequestKeyNames(qc)
     },
     onError: (e) => {
       toastMutationError('Rename failed', e)
@@ -457,20 +585,11 @@ export function useDeleteApiKey(): UseMutationResult<{ ok: true }, Error, string
     mutationFn: (id: string) => api.deleteKey(id),
     onSuccess: () => {
       toast.success('API key deleted')
-      invalidateKeys(qc, [qk.keys])
+      invalidateRequestKeyNames(qc)
     },
     onError: (e) => {
       toastMutationError('Delete failed', e)
     },
-  })
-}
-
-// ---- Model aliases ----
-
-export function useAliases(): UseQueryResult<Array<ModelAliasItem>> {
-  return useQuery({
-    queryKey: qk.aliases,
-    queryFn: () => api.listAliases().then((r) => r.aliases),
   })
 }
 
@@ -481,87 +600,10 @@ export function useRoutingRules(): UseQueryResult<Array<RoutingRule>> {
   })
 }
 
-export function useContextCompressionPolicies(): UseQueryResult<Array<ContextCompressionPolicy>> {
-  return useQuery({
-    queryKey: qk.contextCompressionPolicies,
-    queryFn: () => api.listContextCompressionPolicies().then((r) => r.rules),
-  })
-}
-
-export function useCreateContextCompressionPolicy() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: api.createContextCompressionPolicy,
-    onSuccess: () => invalidateKeys(qc, [qk.contextCompressionPolicies]),
-    onError: (error: Error) => toastMutationError('Failed to create compression policy', error),
-  })
-}
-
-export function useUpdateContextCompressionPolicy() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { name?: string; enabled?: boolean; match?: object } }) =>
-      api.updateContextCompressionPolicy(id, body),
-    onSuccess: () => invalidateKeys(qc, [qk.contextCompressionPolicies]),
-    onError: (error: Error) => toastMutationError('Failed to update compression policy', error),
-  })
-}
-
-export function useDeleteContextCompressionPolicy() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: api.deleteContextCompressionPolicy,
-    onSuccess: () => invalidateKeys(qc, [qk.contextCompressionPolicies]),
-    onError: (error: Error) => toastMutationError('Failed to delete compression policy', error),
-  })
-}
-
 export function useMcpRelays(): UseQueryResult<Array<McpRelay>> {
   return useQuery({
     queryKey: qk.mcpRelays,
     queryFn: () => api.listMcpRelays().then((r) => r.relays),
-  })
-}
-
-export function useCreateAlias(): UseMutationResult<ModelAliasItem, Error, CreateModelAliasBody> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: CreateModelAliasBody) => api.createAlias(body),
-    onSuccess: () => {
-      toast.success('Alias created')
-      invalidateKeys(qc, [qk.aliases])
-    },
-    onError: (e) => {
-      toastMutationError('Failed to create alias', e)
-    },
-  })
-}
-
-export function useUpdateAlias(): UseMutationResult<ModelAliasItem, Error, { id: string } & UpdateModelAliasBody> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, ...body }: { id: string } & UpdateModelAliasBody) => api.updateAlias(id, body),
-    onSuccess: () => {
-      toast.success('Alias updated')
-      invalidateKeys(qc, [qk.aliases])
-    },
-    onError: (e) => {
-      toastMutationError('Failed to update alias', e)
-    },
-  })
-}
-
-export function useDeleteAlias(): UseMutationResult<{ ok: true }, Error, string> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => api.deleteAlias(id),
-    onSuccess: () => {
-      toast.success('Alias deleted')
-      invalidateKeys(qc, [qk.aliases])
-    },
-    onError: (e) => {
-      toastMutationError('Failed to delete alias', e)
-    },
   })
 }
 
@@ -581,7 +623,7 @@ export function useCreateRoutingRule(): UseMutationResult<RoutingRule, Error, Cr
 export function useCreateUpstreamCredential(): UseMutationResult<
   UpstreamCredential,
   Error,
-  { name: string; slug?: string; type: 'bearer'; value: string }
+  CreateUpstreamCredentialBody
 > {
   const qc = useQueryClient()
   return useMutation({
@@ -682,15 +724,6 @@ export function useReorderRoutingRules(): UseMutationResult<Array<RoutingRule>, 
   })
 }
 
-// ---- Request limits ----
-
-export function useRequestLimits(): UseQueryResult<RequestLimits> {
-  return useQuery({
-    queryKey: qk.requestLimits,
-    queryFn: () => api.getRequestLimits(),
-  })
-}
-
 export function useAttributionSettings(): UseQueryResult<AttributionSettings> {
   return useQuery({
     queryKey: qk.attributionSettings,
@@ -702,20 +735,6 @@ export function usePrivacySettings(): UseQueryResult<PrivacySettings> {
   return useQuery({
     queryKey: qk.privacySettings,
     queryFn: () => api.getPrivacySettings(),
-  })
-}
-
-export function useUpdateRequestLimits(): UseMutationResult<RequestLimits, Error, UpdateRequestLimitsBody> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: UpdateRequestLimitsBody) => api.updateRequestLimits(body),
-    onSuccess: () => {
-      toast.success('Request limits updated')
-      invalidateKeys(qc, [qk.requestLimits])
-    },
-    onError: (e) => {
-      toastMutationError('Failed to update limits', e)
-    },
   })
 }
 
@@ -753,12 +772,59 @@ export function useUpdatePrivacySettings(): UseMutationResult<PrivacySettings, E
   })
 }
 
+export function useSystemThresholds(): UseQueryResult<SystemThresholds> {
+  return useQuery({
+    queryKey: qk.systemThresholds,
+    queryFn: () => api.getSystemThresholds(),
+  })
+}
+
+export function useUpdateSystemThresholds(): UseMutationResult<SystemThresholds, Error, UpdateSystemThresholdsBody> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body) => api.updateSystemThresholds(body),
+    onSuccess: (thresholds) => {
+      qc.setQueryData(qk.systemThresholds, thresholds)
+      toast.success('Thresholds updated')
+    },
+    onError: (e) => {
+      toastMutationError('Failed to update thresholds', e)
+    },
+  })
+}
+
+export function useUsagePanelSettings(): UseQueryResult<UsagePanelSettings> {
+  return useQuery({
+    queryKey: qk.usagePanelSettings,
+    queryFn: () => api.getUsagePanelSettings(),
+  })
+}
+
+export function useUpdateUsagePanelSettings(): UseMutationResult<
+  UsagePanelSettings,
+  Error,
+  UpdateUsagePanelSettingsBody
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body) => api.updateUsagePanelSettings(body),
+    onSuccess: (settings) => {
+      qc.setQueryData(qk.usagePanelSettings, settings)
+      invalidateKeys(qc, [qk.usage])
+      toast.success('Usage panels updated')
+    },
+    onError: (e) => {
+      toastMutationError('Failed to update usage panels', e)
+    },
+  })
+}
+
 export function usePruneRequestLogs(): UseMutationResult<unknown, Error, void> {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => api.pruneRequestLogs(),
     onSuccess: () => {
-      invalidateKeys(qc, [qk.requests, qk.requestStats, qk.requestHistogram, qk.systemStatus])
+      invalidateKeys(qc, [qk.requests, qk.requestPayloadsRoot, qk.requestStats, qk.requestHistogram, qk.systemStatus])
       toast.success('Request log retention applied')
     },
     onError: (e) => {

@@ -26,27 +26,19 @@ const EncryptedPayloadSchema = v.object({
   data: v.pipe(v.string(), v.minLength(1)),
 })
 
-export function isCredentialVaultEnabled(): boolean {
-  return isCredentialVaultKeyEnabled(getCredentialEncryptionKey())
-}
-
 export function isCredentialVaultKeyEnabled(key: string): boolean {
   return key.length >= 32
 }
 
-function getCredentialEncryptionKey(): string {
-  return config.credentialEncryptionKey
-}
-
 export function getCredentialVaultStatus(
-  key = getCredentialEncryptionKey(),
+  key = config.credentialEncryptionKey,
 ): 'ready' | 'missing_key' | 'key_too_short' {
   if (!key) return 'missing_key'
   if (!isCredentialVaultKeyEnabled(key)) return 'key_too_short'
   return 'ready'
 }
 
-function requireVaultKey(key = getCredentialEncryptionKey()): Buffer {
+function requireVaultKey(key = config.credentialEncryptionKey): Buffer {
   if (!isCredentialVaultKeyEnabled(key)) {
     const detail = getCredentialVaultStatus(key) === 'missing_key' ? 'is not set' : 'must be at least 32 characters'
     throw new Error(`CREDENTIAL_ENCRYPTION_KEY ${detail} before using upstream credentials`)
@@ -174,17 +166,6 @@ export function updateUpstreamCredential(
 
 export function deleteUpstreamCredential(id: string): boolean {
   return db.delete(schema.upstreamCredentials).where(eq(schema.upstreamCredentials.id, id)).run().changes > 0
-}
-
-export function getCredentialAuthorizationHeader(id: string, encryptionKey?: string): string | null {
-  const row = db.select().from(schema.upstreamCredentials).where(eq(schema.upstreamCredentials.id, id)).get()
-  if (!row) return null
-  db.update(schema.upstreamCredentials)
-    .set({ lastUsedAt: new Date() })
-    .where(eq(schema.upstreamCredentials.id, id))
-    .run()
-  if (row.type === 'bearer') return `Bearer ${decryptSecret(row.encryptedValue, encryptionKey)}`
-  return null
 }
 
 export type CredentialInjectionSecret = {

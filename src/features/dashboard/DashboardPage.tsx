@@ -1,25 +1,21 @@
-import { useMemo } from 'react'
 import { PageHeader } from '../../components/PageHeader'
-import { useGpu, useHealth, useModelTimeline, useModels, useRecentRequests, useRequestStats } from '../../lib/queries'
+import { formatRate } from '../../lib/format'
+import { useGpu, useHealth, useModels, useRecentRequests, useRequestStats, useUsageSummary } from '../../lib/queries'
+import { DashboardModelsPanel } from './DashboardModelsPanel'
 import { DashboardRecentRequestsPanel } from './DashboardRecentRequestsPanel'
-import { DashboardResidencyPanel } from './DashboardResidencyPanel'
-import { DashboardRunningModelsPanel } from './DashboardRunningModelsPanel'
 import { DashboardStatCard } from './DashboardStatCard'
 import { DashboardTelemetryPanel } from './DashboardTelemetryPanel'
-import { formatLatency, formatRate } from './dashboardUtils'
+import { DashboardUsageCard } from './DashboardUsageCard'
+import { formatLatency } from './dashboardUtils'
 
 export function DashboardPage() {
   const { data: models } = useModels()
   const { data: requests } = useRecentRequests(30)
   const { data: stats } = useRequestStats()
   const { data: health } = useHealth()
-  const { data: timelineEvents } = useModelTimeline()
   const { data: gpu } = useGpu()
+  const { data: usage } = useUsageSummary()
 
-  const active = useMemo(
-    () => models?.filter((m) => m.kind !== 'selector' && (m.running || m.kind === 'peer')) ?? [],
-    [models],
-  )
   return (
     <div className="content">
       <div className="page min-h-full px-0">
@@ -30,9 +26,9 @@ export function DashboardPage() {
           variant="integrated"
         />
 
-        <div className="grid min-h-0 flex-1 grid-cols-[250px_minmax(0,1fr)] gap-0 [grid-template-areas:'telemetry_main'] max-[900px]:grid-cols-1 max-[900px]:[grid-template-areas:'telemetry''main']">
+        <div className="grid min-h-0 flex-1 grid-cols-[250px_minmax(0,1fr)] gap-0 [grid-template-areas:'telemetry_main'] max-[900px]:flex max-[900px]:flex-none max-[900px]:flex-col">
           <DashboardTelemetryPanel health={health} gpu={gpu} />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 border-l border-border max-[900px]:border-l-0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 border-l border-border max-[900px]:flex-none max-[900px]:border-l-0">
             <div className="dashboard-stats-row grid grid-cols-4 gap-0 border-b border-border max-[1100px]:grid-cols-2 max-[700px]:grid-cols-1">
               <DashboardStatCard
                 label="req/s · 1m"
@@ -60,9 +56,13 @@ export function DashboardPage() {
                 tone={stats && stats.errorRate > 0 ? 'err' : 'neutral'}
               />
             </div>
+            <div className="grid grid-cols-3 gap-0 border-b border-border max-[700px]:grid-cols-1">
+              <DashboardUsageCard label="output · 24 hours" window={usage?.hours24} against="vs prev 24h" days={1} />
+              <DashboardUsageCard label="output · 7 days" window={usage?.days7} against="vs prev 7d" days={7} />
+              <DashboardUsageCard label="output · 30 days" window={usage?.days30} against="vs prev 30d" days={30} />
+            </div>
 
-            <DashboardResidencyPanel events={timelineEvents ?? []} active={active} />
-            <DashboardRunningModelsPanel active={active} total={models?.length ?? null} />
+            <DashboardModelsPanel models={models} health={health} />
             <DashboardRecentRequestsPanel requests={requests ?? null} />
           </div>
         </div>

@@ -3,14 +3,17 @@ import { Play, Power } from 'lucide-react'
 import { useMemo } from 'react'
 import { PageHeader } from '../../components/PageHeader'
 import { StatusDot, stateTone } from '../../components/StatusDot'
+import { TextSwap } from '../../components/TextSwap'
 import type { ApiModelDetail } from '../../lib/api'
-import { useLoadModel, useUnloadModel } from '../../lib/queries'
+import { useLoadModel, useModelReasoningEffort, useUnloadModel } from '../../lib/queries'
 import { ModelEventsPanel } from './ModelEventsPanel'
 import { ModelRequestsPanel } from './ModelRequestsPanel'
+import { formatBytesShort } from '../system/systemMetrics'
 import { ModelStatsRow } from './ModelStatsRow'
 import {
   formatCapabilityLabel,
   formatContextLength,
+  formatParamCount,
   formatTtl,
   getModelCapabilityBadges,
   hasModelCapabilities,
@@ -22,7 +25,7 @@ type Props = {
 }
 
 export function ModelDetailContent({ data }: Props) {
-  const { model, events, stats, requests, configSnippet } = data
+  const { model, events, stats, requests, configSnippet, specs } = data
   const loadModel = useLoadModel()
   const unloadModel = useUnloadModel()
   const tone = model.kind === 'peer' ? ('warn' as const) : stateTone(model.state, model.running)
@@ -30,6 +33,7 @@ export function ModelDetailContent({ data }: Props) {
   const contextLabel = formatContextLength(model.contextLength) ?? configMeta.ctxSize
   const capabilityBadges = getModelCapabilityBadges(model)
   const isSelector = model.kind === 'selector'
+  const { data: reasoningEffortLevels } = useModelReasoningEffort(model.id, model.running)
 
   return (
     <>
@@ -53,7 +57,7 @@ export function ModelDetailContent({ data }: Props) {
                   disabled={unloadModel.isPending}
                 >
                   <Power className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  {unloadModel.isPending ? 'unloading…' : 'unload'}
+                  <TextSwap on={unloadModel.isPending} idle="unload" active="unloading…" />
                 </button>
               ) : (
                 <button
@@ -63,7 +67,7 @@ export function ModelDetailContent({ data }: Props) {
                   disabled={loadModel.isPending}
                 >
                   <Play className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  {loadModel.isPending ? 'loading…' : 'load'}
+                  <TextSwap on={loadModel.isPending} idle="load" active="loading…" />
                 </button>
               )
             ) : null}
@@ -100,6 +104,22 @@ export function ModelDetailContent({ data }: Props) {
                   <div>
                     <dt>port</dt>
                     <dd>{configMeta.port ?? '—'}</dd>
+                  </div>
+                </>
+              ) : null}
+              {model.kind === 'local' ? (
+                <>
+                  <div>
+                    <dt>size</dt>
+                    <dd>{specs?.sizeBytes != null ? formatBytesShort(specs.sizeBytes) : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>params</dt>
+                    <dd>{specs?.paramCount != null ? formatParamCount(specs.paramCount) : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>quant</dt>
+                    <dd>{specs?.quantization ?? '—'}</dd>
                   </div>
                 </>
               ) : null}
@@ -177,6 +197,12 @@ export function ModelDetailContent({ data }: Props) {
                   <dt>params</dt>
                   <dd>{model.capabilities.supportedParameters.join(', ') || '—'}</dd>
                 </div>
+                {reasoningEffortLevels && reasoningEffortLevels.length > 0 ? (
+                  <div>
+                    <dt>effort</dt>
+                    <dd>{reasoningEffortLevels.join(', ')}</dd>
+                  </div>
+                ) : null}
               </dl>
             </div>
           ) : null}

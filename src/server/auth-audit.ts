@@ -18,13 +18,15 @@ function installAuditFetchLogger() {
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' || input instanceof URL ? String(input) : input.url
-    if (url === `${AUDIT_LOG_API_URL}/events/track`) {
+    if (url === `${AUDIT_LOG_API_URL}/api/v1/events/track`) {
       const body = parseAuditBody(init?.body)
       console.info('[better-auth:audit]', JSON.stringify(body))
       return Response.json({ ok: true })
     }
-    if (url.startsWith(`${AUDIT_LOG_API_URL}/identify/`)) {
-      return Response.json(null)
+    if (url.startsWith(`${AUDIT_LOG_API_URL}/`)) {
+      // Never let infra calls reach the network. Not 404 or an empty 200: infra
+      // retries both for identify lookups, but caches any other 4xx as "none".
+      return new Response(null, { status: 410 })
     }
     return originalFetch(input, init)
   }

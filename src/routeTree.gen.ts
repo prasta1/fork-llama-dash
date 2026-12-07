@@ -9,69 +9,31 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SystemRouteImport } from './routes/system'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as PoliciesRouteImport } from './routes/policies'
-import { Route as PlaygroundRouteImport } from './routes/playground'
-import { Route as LogsRouteImport } from './routes/logs'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as FleetRouteImport } from './routes/fleet'
-import { Route as EndpointsRouteImport } from './routes/endpoints'
-import { Route as ConfigRouteImport } from './routes/config'
-import { Route as AttributionRouteImport } from './routes/attribution'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RequestsIndexRouteImport } from './routes/requests.index'
-import { Route as ModelsIndexRouteImport } from './routes/models.index'
-import { Route as KeysIndexRouteImport } from './routes/keys.index'
+import { Route as AttributionRouteImport } from './routes/attribution'
+import { Route as ConfigRouteImport } from './routes/config'
+import { Route as ConnectRouteImport } from './routes/connect'
+import { Route as FleetRouteImport } from './routes/fleet'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as LogsRouteImport } from './routes/logs'
+import { Route as PlaygroundRouteImport } from './routes/playground'
+import { Route as PoliciesRouteImport } from './routes/policies'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SystemRouteImport } from './routes/system'
+import { Route as UsageRouteImport } from './routes/usage'
 import { Route as FleetIndexRouteImport } from './routes/fleet.index'
-import { Route as RequestsIdRouteImport } from './routes/requests.$id'
-import { Route as ModelsIdRouteImport } from './routes/models.$id'
-import { Route as KeysIdRouteImport } from './routes/keys.$id'
 import { Route as FleetPerformanceRouteImport } from './routes/fleet.performance'
+import { Route as KeysIndexRouteImport } from './routes/keys.index'
+import { Route as KeysIdRouteImport } from './routes/keys.$id'
+import { Route as ModelsIndexRouteImport } from './routes/models.index'
+import { Route as ModelsIdRouteImport } from './routes/models.$id'
+import { Route as RequestsIndexRouteImport } from './routes/requests.index'
+import { Route as RequestsIdRouteImport } from './routes/requests.$id'
+import { Route as SessionsIdRouteImport } from './routes/sessions.$id'
 
-const SystemRoute = SystemRouteImport.update({
-  id: '/system',
-  path: '/system',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PoliciesRoute = PoliciesRouteImport.update({
-  id: '/policies',
-  path: '/policies',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PlaygroundRoute = PlaygroundRouteImport.update({
-  id: '/playground',
-  path: '/playground',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LogsRoute = LogsRouteImport.update({
-  id: '/logs',
-  path: '/logs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FleetRoute = FleetRouteImport.update({
-  id: '/fleet',
-  path: '/fleet',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EndpointsRoute = EndpointsRouteImport.update({
-  id: '/endpoints',
-  path: '/endpoints',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfigRoute = ConfigRouteImport.update({
-  id: '/config',
-  path: '/config',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AttributionRoute = AttributionRouteImport.update({
@@ -79,24 +41,54 @@ const AttributionRoute = AttributionRouteImport.update({
   path: '/attribution',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const ConfigRoute = ConfigRouteImport.update({
+  id: '/config',
+  path: '/config',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RequestsIndexRoute = RequestsIndexRouteImport.update({
-  id: '/requests/',
-  path: '/requests/',
+const ConnectRoute = ConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ModelsIndexRoute = ModelsIndexRouteImport.update({
-  id: '/models/',
-  path: '/models/',
+const FleetRoute = FleetRouteImport.update({
+  id: '/fleet',
+  path: '/fleet',
   getParentRoute: () => rootRouteImport,
 } as any)
-const KeysIndexRoute = KeysIndexRouteImport.update({
-  id: '/keys/',
-  path: '/keys/',
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LogsRoute = LogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlaygroundRoute = PlaygroundRouteImport.update({
+  id: '/playground',
+  path: '/playground',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PoliciesRoute = PoliciesRouteImport.update({
+  id: '/policies',
+  path: '/policies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SystemRoute = SystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsageRoute = UsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FleetIndexRoute = FleetIndexRouteImport.update({
@@ -104,14 +96,14 @@ const FleetIndexRoute = FleetIndexRouteImport.update({
   path: '/',
   getParentRoute: () => FleetRoute,
 } as any)
-const RequestsIdRoute = RequestsIdRouteImport.update({
-  id: '/requests/$id',
-  path: '/requests/$id',
-  getParentRoute: () => rootRouteImport,
+const FleetPerformanceRoute = FleetPerformanceRouteImport.update({
+  id: '/performance',
+  path: '/performance',
+  getParentRoute: () => FleetRoute,
 } as any)
-const ModelsIdRoute = ModelsIdRouteImport.update({
-  id: '/models/$id',
-  path: '/models/$id',
+const KeysIndexRoute = KeysIndexRouteImport.update({
+  id: '/keys/',
+  path: '/keys/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KeysIdRoute = KeysIdRouteImport.update({
@@ -119,17 +111,37 @@ const KeysIdRoute = KeysIdRouteImport.update({
   path: '/keys/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const FleetPerformanceRoute = FleetPerformanceRouteImport.update({
-  id: '/performance',
-  path: '/performance',
-  getParentRoute: () => FleetRoute,
+const ModelsIndexRoute = ModelsIndexRouteImport.update({
+  id: '/models/',
+  path: '/models/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ModelsIdRoute = ModelsIdRouteImport.update({
+  id: '/models/$id',
+  path: '/models/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestsIndexRoute = RequestsIndexRouteImport.update({
+  id: '/requests/',
+  path: '/requests/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestsIdRoute = RequestsIdRouteImport.update({
+  id: '/requests/$id',
+  path: '/requests/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionsIdRoute = SessionsIdRouteImport.update({
+  id: '/sessions/$id',
+  path: '/sessions/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/attribution': typeof AttributionRoute
   '/config': typeof ConfigRoute
-  '/endpoints': typeof EndpointsRoute
+  '/connect': typeof ConnectRoute
   '/fleet': typeof FleetRouteWithChildren
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
@@ -137,10 +149,12 @@ export interface FileRoutesByFullPath {
   '/policies': typeof PoliciesRoute
   '/settings': typeof SettingsRoute
   '/system': typeof SystemRoute
+  '/usage': typeof UsageRoute
   '/fleet/performance': typeof FleetPerformanceRoute
   '/keys/$id': typeof KeysIdRoute
   '/models/$id': typeof ModelsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/sessions/$id': typeof SessionsIdRoute
   '/fleet/': typeof FleetIndexRoute
   '/keys/': typeof KeysIndexRoute
   '/models/': typeof ModelsIndexRoute
@@ -150,17 +164,19 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/attribution': typeof AttributionRoute
   '/config': typeof ConfigRoute
-  '/endpoints': typeof EndpointsRoute
+  '/connect': typeof ConnectRoute
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
   '/playground': typeof PlaygroundRoute
   '/policies': typeof PoliciesRoute
   '/settings': typeof SettingsRoute
   '/system': typeof SystemRoute
+  '/usage': typeof UsageRoute
   '/fleet/performance': typeof FleetPerformanceRoute
   '/keys/$id': typeof KeysIdRoute
   '/models/$id': typeof ModelsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/sessions/$id': typeof SessionsIdRoute
   '/fleet': typeof FleetIndexRoute
   '/keys': typeof KeysIndexRoute
   '/models': typeof ModelsIndexRoute
@@ -171,7 +187,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/attribution': typeof AttributionRoute
   '/config': typeof ConfigRoute
-  '/endpoints': typeof EndpointsRoute
+  '/connect': typeof ConnectRoute
   '/fleet': typeof FleetRouteWithChildren
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
@@ -179,10 +195,12 @@ export interface FileRoutesById {
   '/policies': typeof PoliciesRoute
   '/settings': typeof SettingsRoute
   '/system': typeof SystemRoute
+  '/usage': typeof UsageRoute
   '/fleet/performance': typeof FleetPerformanceRoute
   '/keys/$id': typeof KeysIdRoute
   '/models/$id': typeof ModelsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/sessions/$id': typeof SessionsIdRoute
   '/fleet/': typeof FleetIndexRoute
   '/keys/': typeof KeysIndexRoute
   '/models/': typeof ModelsIndexRoute
@@ -194,7 +212,7 @@ export interface FileRouteTypes {
     | '/'
     | '/attribution'
     | '/config'
-    | '/endpoints'
+    | '/connect'
     | '/fleet'
     | '/login'
     | '/logs'
@@ -202,10 +220,12 @@ export interface FileRouteTypes {
     | '/policies'
     | '/settings'
     | '/system'
+    | '/usage'
     | '/fleet/performance'
     | '/keys/$id'
     | '/models/$id'
     | '/requests/$id'
+    | '/sessions/$id'
     | '/fleet/'
     | '/keys/'
     | '/models/'
@@ -215,17 +235,19 @@ export interface FileRouteTypes {
     | '/'
     | '/attribution'
     | '/config'
-    | '/endpoints'
+    | '/connect'
     | '/login'
     | '/logs'
     | '/playground'
     | '/policies'
     | '/settings'
     | '/system'
+    | '/usage'
     | '/fleet/performance'
     | '/keys/$id'
     | '/models/$id'
     | '/requests/$id'
+    | '/sessions/$id'
     | '/fleet'
     | '/keys'
     | '/models'
@@ -235,7 +257,7 @@ export interface FileRouteTypes {
     | '/'
     | '/attribution'
     | '/config'
-    | '/endpoints'
+    | '/connect'
     | '/fleet'
     | '/login'
     | '/logs'
@@ -243,10 +265,12 @@ export interface FileRouteTypes {
     | '/policies'
     | '/settings'
     | '/system'
+    | '/usage'
     | '/fleet/performance'
     | '/keys/$id'
     | '/models/$id'
     | '/requests/$id'
+    | '/sessions/$id'
     | '/fleet/'
     | '/keys/'
     | '/models/'
@@ -257,7 +281,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AttributionRoute: typeof AttributionRoute
   ConfigRoute: typeof ConfigRoute
-  EndpointsRoute: typeof EndpointsRoute
+  ConnectRoute: typeof ConnectRoute
   FleetRoute: typeof FleetRouteWithChildren
   LoginRoute: typeof LoginRoute
   LogsRoute: typeof LogsRoute
@@ -265,9 +289,11 @@ export interface RootRouteChildren {
   PoliciesRoute: typeof PoliciesRoute
   SettingsRoute: typeof SettingsRoute
   SystemRoute: typeof SystemRoute
+  UsageRoute: typeof UsageRoute
   KeysIdRoute: typeof KeysIdRoute
   ModelsIdRoute: typeof ModelsIdRoute
   RequestsIdRoute: typeof RequestsIdRoute
+  SessionsIdRoute: typeof SessionsIdRoute
   KeysIndexRoute: typeof KeysIndexRoute
   ModelsIndexRoute: typeof ModelsIndexRoute
   RequestsIndexRoute: typeof RequestsIndexRoute
@@ -275,67 +301,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/system': {
-      id: '/system'
-      path: '/system'
-      fullPath: '/system'
-      preLoaderRoute: typeof SystemRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/policies': {
-      id: '/policies'
-      path: '/policies'
-      fullPath: '/policies'
-      preLoaderRoute: typeof PoliciesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/playground': {
-      id: '/playground'
-      path: '/playground'
-      fullPath: '/playground'
-      preLoaderRoute: typeof PlaygroundRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/logs': {
-      id: '/logs'
-      path: '/logs'
-      fullPath: '/logs'
-      preLoaderRoute: typeof LogsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/fleet': {
-      id: '/fleet'
-      path: '/fleet'
-      fullPath: '/fleet'
-      preLoaderRoute: typeof FleetRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/endpoints': {
-      id: '/endpoints'
-      path: '/endpoints'
-      fullPath: '/endpoints'
-      preLoaderRoute: typeof EndpointsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/config': {
-      id: '/config'
-      path: '/config'
-      fullPath: '/config'
-      preLoaderRoute: typeof ConfigRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/attribution': {
@@ -345,32 +315,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AttributionRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/config': {
+      id: '/config'
+      path: '/config'
+      fullPath: '/config'
+      preLoaderRoute: typeof ConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/requests/': {
-      id: '/requests/'
-      path: '/requests'
-      fullPath: '/requests/'
-      preLoaderRoute: typeof RequestsIndexRouteImport
+    '/connect': {
+      id: '/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/models/': {
-      id: '/models/'
-      path: '/models'
-      fullPath: '/models/'
-      preLoaderRoute: typeof ModelsIndexRouteImport
+    '/fleet': {
+      id: '/fleet'
+      path: '/fleet'
+      fullPath: '/fleet'
+      preLoaderRoute: typeof FleetRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/keys/': {
-      id: '/keys/'
-      path: '/keys'
-      fullPath: '/keys/'
-      preLoaderRoute: typeof KeysIndexRouteImport
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/logs': {
+      id: '/logs'
+      path: '/logs'
+      fullPath: '/logs'
+      preLoaderRoute: typeof LogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/playground': {
+      id: '/playground'
+      path: '/playground'
+      fullPath: '/playground'
+      preLoaderRoute: typeof PlaygroundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/policies': {
+      id: '/policies'
+      path: '/policies'
+      fullPath: '/policies'
+      preLoaderRoute: typeof PoliciesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/system': {
+      id: '/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof SystemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/usage': {
+      id: '/usage'
+      path: '/usage'
+      fullPath: '/usage'
+      preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/fleet/': {
@@ -380,18 +392,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FleetIndexRouteImport
       parentRoute: typeof FleetRoute
     }
-    '/requests/$id': {
-      id: '/requests/$id'
-      path: '/requests/$id'
-      fullPath: '/requests/$id'
-      preLoaderRoute: typeof RequestsIdRouteImport
-      parentRoute: typeof rootRouteImport
+    '/fleet/performance': {
+      id: '/fleet/performance'
+      path: '/performance'
+      fullPath: '/fleet/performance'
+      preLoaderRoute: typeof FleetPerformanceRouteImport
+      parentRoute: typeof FleetRoute
     }
-    '/models/$id': {
-      id: '/models/$id'
-      path: '/models/$id'
-      fullPath: '/models/$id'
-      preLoaderRoute: typeof ModelsIdRouteImport
+    '/keys/': {
+      id: '/keys/'
+      path: '/keys'
+      fullPath: '/keys/'
+      preLoaderRoute: typeof KeysIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/keys/$id': {
@@ -401,12 +413,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof KeysIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/fleet/performance': {
-      id: '/fleet/performance'
-      path: '/performance'
-      fullPath: '/fleet/performance'
-      preLoaderRoute: typeof FleetPerformanceRouteImport
-      parentRoute: typeof FleetRoute
+    '/models/': {
+      id: '/models/'
+      path: '/models'
+      fullPath: '/models/'
+      preLoaderRoute: typeof ModelsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/models/$id': {
+      id: '/models/$id'
+      path: '/models/$id'
+      fullPath: '/models/$id'
+      preLoaderRoute: typeof ModelsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/requests/': {
+      id: '/requests/'
+      path: '/requests'
+      fullPath: '/requests/'
+      preLoaderRoute: typeof RequestsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/requests/$id': {
+      id: '/requests/$id'
+      path: '/requests/$id'
+      fullPath: '/requests/$id'
+      preLoaderRoute: typeof RequestsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sessions/$id': {
+      id: '/sessions/$id'
+      path: '/sessions/$id'
+      fullPath: '/sessions/$id'
+      preLoaderRoute: typeof SessionsIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -427,7 +467,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AttributionRoute: AttributionRoute,
   ConfigRoute: ConfigRoute,
-  EndpointsRoute: EndpointsRoute,
+  ConnectRoute: ConnectRoute,
   FleetRoute: FleetRouteWithChildren,
   LoginRoute: LoginRoute,
   LogsRoute: LogsRoute,
@@ -435,9 +475,11 @@ const rootRouteChildren: RootRouteChildren = {
   PoliciesRoute: PoliciesRoute,
   SettingsRoute: SettingsRoute,
   SystemRoute: SystemRoute,
+  UsageRoute: UsageRoute,
   KeysIdRoute: KeysIdRoute,
   ModelsIdRoute: ModelsIdRoute,
   RequestsIdRoute: RequestsIdRoute,
+  SessionsIdRoute: SessionsIdRoute,
   KeysIndexRoute: KeysIndexRoute,
   ModelsIndexRoute: ModelsIndexRoute,
   RequestsIndexRoute: RequestsIndexRoute,

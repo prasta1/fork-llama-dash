@@ -1,12 +1,10 @@
-export const MAX_CAPTURED_RESPONSE_BYTES = 256 * 1024
-// The `usage` object sits at the END of a JSON response body. When the full
-// body exceeds the capture cap, keep the last TAIL_BYTES in a dedicated buffer
-// so usage parsing still works on long responses instead of silently returning
-// null. 64KB comfortably holds any usage block (OpenAI, Anthropic, llama.cpp
-// timings) plus the closing JSON.
+const MAX_USAGE_SCAN_BYTES = 256 * 1024
+// The `usage` object sits at the END of a JSON response body. When a capped
+// capture overflows, keep the last USAGE_TAIL_BYTES in a dedicated buffer so
+// usage parsing still works on long responses.
 export const USAGE_TAIL_BYTES = 64 * 1024
 
-export class BoundedTextCapture {
+export class TextCapture {
   private chunks: string[] = []
   private bytes = 0
   private truncatedBytes = 0
@@ -14,11 +12,16 @@ export class BoundedTextCapture {
   // truncated. Only populated once the body exceeds maxBytes.
   private tail = ''
 
-  constructor(private readonly maxBytes = MAX_CAPTURED_RESPONSE_BYTES) {}
+  constructor(private readonly maxBytes: number | null = null) {}
 
   append(text: string) {
     if (!text) return
     const incomingBytes = Buffer.byteLength(text, 'utf8')
+    if (this.maxBytes == null) {
+      this.chunks.push(text)
+      this.bytes += incomingBytes
+      return
+    }
     const remaining = this.maxBytes - this.bytes
     if (remaining <= 0) {
       this.truncatedBytes += incomingBytes
@@ -51,8 +54,8 @@ export class BoundedTextCapture {
   }
 
   usageText(): string | null {
-    if (this.truncatedBytes === 0) return this.chunks.join('') || null
-    return this.tail || null
+    if (this.truncatedBytes > 0) return this.tail || null
+    return this.bytes <= MAX_USAGE_SCAN_BYTES ? this.chunks.join('') || null : null
   }
 
   private pushTail(text: string) {

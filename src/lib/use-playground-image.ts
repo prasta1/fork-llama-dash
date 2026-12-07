@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { loadString } from './playground-storage'
+import { usePlaygroundApiKey } from './use-playground-api-key'
 
 const LS_MODEL = 'playground-image-model'
 const LS_SIZE = 'playground-image-size'
@@ -6,12 +8,9 @@ const LS_SIZE = 'playground-image-size'
 export type ImageEntry = {
   id: string
   prompt: string
+  size: string
+  renderMs: number
   images: Array<{ url: string; revisedPrompt?: string }>
-}
-
-function loadString(key: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return localStorage.getItem(key) ?? fallback
 }
 
 export function usePlaygroundImage() {
@@ -22,16 +21,7 @@ export function usePlaygroundImage() {
   const [entries, setEntries] = useState<Array<ImageEntry>>([])
   const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const apiKeyRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    fetch('/api/playground-key')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.key) apiKeyRef.current = d.key
-      })
-      .catch(() => {})
-  }, [])
+  const { loadApiKey } = usePlaygroundApiKey()
 
   const setModel = useCallback((v: string) => {
     setModelState(v)
@@ -51,9 +41,11 @@ export function usePlaygroundImage() {
 
     const abort = new AbortController()
     abortRef.current = abort
+    const startedAt = performance.now()
 
+    const apiKey = await loadApiKey()
     const headers: Record<string, string> = { 'content-type': 'application/json' }
-    if (apiKeyRef.current) headers.authorization = `Bearer ${apiKeyRef.current}`
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`
 
     try {
       const res = await fetch('/v1/images/generations', {
@@ -80,7 +72,15 @@ export function usePlaygroundImage() {
           revisedPrompt: item.revised_prompt,
         }),
       )
-      setEntries((prev) => [{ id: `gen_${Date.now()}`, prompt: savedPrompt, images }, ...prev])
+      const entry = {
+        id: `gen_${Date.now()}`,
+        prompt: savedPrompt,
+        size,
+        renderMs: performance.now() - startedAt,
+        images,
+      }
+      // Oldest first: the feed reads top to bottom with the newest next to the composer.
+      setEntries((prev) => [...prev, entry])
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       setError(err instanceof Error ? err.message : String(err))
@@ -88,10 +88,14 @@ export function usePlaygroundImage() {
       setLoading(false)
       abortRef.current = null
     }
-  }, [model, prompt, size])
+  }, [loadApiKey, model, prompt, size])
 
   const stop = useCallback(() => {
     abortRef.current?.abort()
+  }, [])
+
+  const removeEntry = useCallback((id: string) => {
+    setEntries((prev) => prev.filter((entry) => entry.id !== id))
   }, [])
 
   const clearEntries = useCallback(() => {
@@ -110,6 +114,7 @@ export function usePlaygroundImage() {
     error,
     generate,
     stop,
+    removeEntry,
     clearEntries,
   }
 }

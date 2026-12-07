@@ -1,16 +1,25 @@
+import { ShimmerText } from '../../components/ShimmerText'
+import { useSearch } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Eraser, Search, WrapText } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader'
+import { SegmentedControl } from '../../components/SegmentedControl'
 import { StatusDot } from '../../components/StatusDot'
 import { Tooltip } from '../../components/Tooltip'
 import { cn } from '../../lib/cn'
 import { useSystemStatus } from '../../lib/queries'
 import { useLlamaSwapLogs } from '../../lib/use-llama-swap-logs'
 import { HighlightedText } from './HighlightedText'
-import { LEVEL_CLASS, SOURCE_LABEL, formatLogTime, parseLogLevel } from './logsUtils'
+import { formatLogTime, LEVEL_CLASS, parseLogLevel, SOURCE_LABEL } from './logsUtils'
 
 type SourceFilter = 'all' | 'upstream' | 'proxy'
+
+const SOURCE_OPTIONS: ReadonlyArray<{ value: SourceFilter; label: string }> = [
+  { value: 'all', label: 'all' },
+  { value: 'upstream', label: 'upstream' },
+  { value: 'proxy', label: 'proxy' },
+]
 
 function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -29,7 +38,9 @@ export function LogsPage() {
             subtitle="checking backend log support…"
             variant="integrated"
           />
-          <div className="empty-state px-6 max-md:px-3">loading backend capabilities…</div>
+          <div className="empty-state px-6 max-md:px-3">
+            <ShimmerText text="loading backend capabilities…" />
+          </div>
         </div>
       </div>
     )
@@ -61,7 +72,8 @@ function LlamaSwapLogsPage() {
   const [filter, setFilter] = useState<SourceFilter>('all')
   const [autoScroll, setAutoScroll] = useState(true)
   const [wrap, setWrap] = useState(true)
-  const [search, setSearch] = useState('')
+  const initialSearch = useSearch({ from: '/logs' }).q ?? ''
+  const [search, setSearch] = useState(initialSearch)
   const [useRegex, setUseRegex] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const maxWidthRef = useRef(0)
@@ -82,8 +94,8 @@ function LlamaSwapLogsPage() {
     if (!searchRe) return sourceFiltered
     return sourceFiltered.filter((l) => {
       // Search matches what a row *says*, so the level is only included when it
-      // was actually parsed off the line — searching "DEBUG" no longer matches
-      // every unprefixed upstream line. The source label stays per-line even
+      // was actually parsed off the line, so "DEBUG" doesn't match every
+      // unprefixed upstream line. The source label stays per-line even
       // though it renders once per chunk: collapsing is presentation only, and
       // filtering by "llama.cpp" must still match every one of its rows.
       const { level } = parseLogLevel(l.text)
@@ -181,42 +193,42 @@ function LlamaSwapLogsPage() {
         />
 
         <section className="panel !rounded-none !border-x-0 !bg-surface-1 flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-1 px-[18px] max-md:flex-wrap max-md:px-3">
-            <div className="inline-flex h-12 items-stretch overflow-hidden border-x border-border divide-x divide-border">
-              {(['all', 'upstream', 'proxy'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`inline-flex h-full items-center justify-center px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                    filter === s ? 'bg-surface-4 text-accent' : 'text-fg-dim hover:bg-surface-3 hover:text-fg'
-                  }`}
-                  onClick={() => setFilter(s)}
-                >
-                  {s}
-                </button>
-              ))}
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-1 px-[18px] max-md:flex-col max-md:items-stretch max-md:px-3">
+            <div className="inline-flex h-12 items-stretch overflow-hidden border-x border-border max-md:-mx-3 max-md:h-10 max-md:border-x-0 max-md:border-b max-md:px-3">
+              <SegmentedControl
+                legend="Log source"
+                options={SOURCE_OPTIONS}
+                value={filter}
+                onChange={setFilter}
+                variant="strip"
+              />
+              <span className="ml-auto hidden items-center pl-3 font-mono text-[11px] text-fg-dim max-md:inline-flex">
+                {filtered.length} lines
+              </span>
             </div>
-            <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap">
-              <span className="mono text-[11px] text-fg-dim">{filtered.length} lines</span>
+            <div className="flex min-w-0 items-center gap-2 max-md:w-full max-md:py-2">
+              <span className="mono text-[11px] text-fg-dim max-md:hidden">{filtered.length} lines</span>
               <button
                 type="button"
                 className={
                   wrap
-                    ? 'btn btn-ghost btn-xs min-w-[64px] justify-center btn-active'
-                    : 'btn btn-ghost btn-xs min-w-[64px] justify-center'
+                    ? 'btn btn-ghost btn-xs min-w-[64px] justify-center btn-active max-md:order-2 max-md:min-h-10'
+                    : 'btn btn-ghost btn-xs min-w-[64px] justify-center max-md:order-2 max-md:min-h-10'
                 }
+                aria-pressed={wrap}
                 onClick={() => setWrap(!wrap)}
                 title={wrap ? 'Disable line wrap' : 'Enable line wrap'}
               >
                 <WrapText className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                 wrap
               </button>
-              <div className="flex h-7 items-center gap-1 rounded-sm border border-border bg-surface-2 px-1.5 focus-within:border-accent">
+              <div className="flex h-7 min-w-0 items-center gap-1 rounded-sm border border-border bg-surface-2 px-1.5 focus-within:border-accent max-md:h-10 max-md:flex-1">
                 <Search className="h-3 w-3 shrink-0 text-fg-dim" strokeWidth={2} aria-hidden="true" />
                 <input
                   id="log-filter"
                   type="text"
-                  className="w-[180px] border-none bg-transparent p-0 font-mono text-[11px] text-fg outline-none focus:outline-none focus-visible:outline-none"
+                  aria-label="Filter logs"
+                  className="w-[180px] max-md:w-full max-md:min-w-0 border-none bg-transparent p-0 font-mono text-[11px] text-fg outline-none focus:outline-none focus-visible:outline-none"
                   placeholder="filter…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -231,6 +243,8 @@ function LlamaSwapLogsPage() {
                         ? 'rounded-sm bg-surface-4 px-1.5 py-px font-mono text-[10px] font-semibold text-accent'
                         : 'rounded-sm bg-transparent px-1.5 py-px font-mono text-[10px] font-semibold text-fg-dim hover:bg-surface-4 hover:text-fg-muted'
                     }
+                    aria-label="Use regular expression"
+                    aria-pressed={useRegex}
                     onClick={() => setUseRegex(!useRegex)}
                   >
                     .*
@@ -253,17 +267,10 @@ function LlamaSwapLogsPage() {
                 {virtualizer.getVirtualItems().map((vi) => {
                   const line = filtered[vi.index]
                   const { level, rest } = parseLogLevel(line.text)
-                  // The gutter timestamp is *arrival* time, captured once per SSE
-                  // event and stamped onto every line split out of it, so long
-                  // runs share a value. Collapsing repeats was tried and reverted:
-                  // the initial backlog arrives as a single event, so hundreds of
-                  // consecutive lines would render with empty gutters and the
-                  // whole block lost its left edge. The repetition is the lesser
-                  // problem — de-emphasis carries the hierarchy instead.
                   return (
                     <div
                       key={vi.key}
-                      className="flex items-start px-3.5 font-mono text-[11.5px] leading-5 text-fg-muted hover:bg-surface-3 max-md:px-3"
+                      className="flex items-start px-3.5 font-mono text-[11.5px] leading-5 text-fg-muted hover:bg-surface-3 max-md:grid max-md:grid-cols-[auto_auto_1fr] max-md:gap-x-3 max-md:border-b max-md:border-border max-md:px-3 max-md:py-2"
                       data-index={vi.index}
                       ref={measureRow}
                       style={{
@@ -275,15 +282,23 @@ function LlamaSwapLogsPage() {
                         transform: `translateY(${vi.start}px)`,
                       }}
                     >
-                      <span className="mr-3 inline-block w-[88px] shrink-0 select-none tabular-nums text-fg-dim">
-                        {formatLogTime(line.ts)}
-                      </span>
-                      <span className="mr-3 inline-block w-[78px] shrink-0 select-none text-fg-dim">
+                      <Tooltip
+                        label={
+                          line.ts === null
+                            ? 'No wall-clock timestamp in this log message'
+                            : `${line.isReceiptTime ? 'Received by this browser: ' : 'Message timestamp: '}${new Date(line.ts).toLocaleString()}`
+                        }
+                      >
+                        <span className="mr-3 inline-block w-[88px] shrink-0 select-none tabular-nums text-fg-dim max-md:mr-0 max-md:w-auto">
+                          {formatLogTime(line.ts)}
+                        </span>
+                      </Tooltip>
+                      <span className="mr-3 inline-block w-[78px] shrink-0 select-none text-fg-dim max-md:mr-0 max-md:w-auto">
                         {SOURCE_LABEL[line.source]}
                       </span>
                       <span
                         className={cn(
-                          'mr-3 inline-block w-[44px] shrink-0 select-none font-semibold uppercase tracking-[0.06em]',
+                          'mr-3 inline-block w-[44px] shrink-0 select-none font-semibold uppercase tracking-[0.06em] max-md:mr-0 max-md:w-auto',
                           level ? LEVEL_CLASS[level] : undefined,
                         )}
                       >
@@ -291,7 +306,7 @@ function LlamaSwapLogsPage() {
                       </span>
                       <span
                         className={cn(
-                          'block',
+                          'block max-md:col-span-3 max-md:mt-0.5',
                           wrap
                             ? 'min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]'
                             : 'min-w-max flex-none whitespace-pre',

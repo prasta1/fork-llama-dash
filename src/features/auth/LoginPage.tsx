@@ -1,10 +1,12 @@
+import { Checkbox } from '../../components/Checkbox'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Moon, Sun } from 'lucide-react'
 import type * as React from 'react'
 import { type SyntheticEvent, useEffect, useState } from 'react'
 import { authClient } from '../../lib/auth-client'
 import { cn } from '../../lib/cn'
-import { useColorTheme } from '../../lib/use-color-theme'
+import { resolveThemeMode } from '../../lib/theme'
+import { applyThemeMode, getStoredThemeMode, persistThemeMode, useColorTheme } from '../../lib/use-color-theme'
 import { useLoginMeta } from '../../lib/queries'
 
 type LoginSearch = { redirect?: string }
@@ -161,13 +163,14 @@ function InstanceRail({ mode, dashHost }: { mode: AuthMode; dashHost: string }) 
   const tls = data?.tlsLabel ?? 'checking tls'
 
   useEffect(() => {
-    setThemeMode(getInitialThemeMode())
+    setThemeMode(resolveThemeMode(getStoredThemeMode(), window.matchMedia('(prefers-color-scheme: dark)').matches))
   }, [])
 
   function toggleThemeMode() {
     const next = themeMode === 'dark' ? 'light' : 'dark'
     setThemeMode(next)
     applyThemeMode(next)
+    persistThemeMode(next)
   }
 
   return (
@@ -194,7 +197,7 @@ function InstanceRail({ mode, dashHost }: { mode: AuthMode; dashHost: string }) 
 
       <div className="mt-auto mb-[32vh] max-lg:hidden">
         <div className="mb-4 font-mono text-[10px] uppercase tracking-[0.32em] text-fg-dim">- llama-dash</div>
-        <div className="break-all font-mono text-2xl text-fg">{dashHost}</div>
+        <div className="break-all font-display text-2xl font-semibold text-fg">{dashHost}</div>
         <div className="mt-3 flex items-center gap-2 font-mono text-[11px] text-fg-muted">
           <span className={cn('size-1.5 rounded-full', mode === 'sign-up' ? 'bg-warn' : 'bg-accent')} />
           <span className="size-1.5 rounded-full bg-fg-dim" />
@@ -262,27 +265,12 @@ function InstanceRail({ mode, dashHost }: { mode: AuthMode; dashHost: string }) 
   )
 }
 
-type LoginThemeMode = 'light' | 'dark'
+type LoginThemeMode = ReturnType<typeof resolveThemeMode>
 
 function splitUptimeLabel(label: string): { prefix: string; value: string } {
   const idx = label.lastIndexOf(' · ')
   if (idx === -1) return { prefix: '', value: label }
   return { prefix: label.slice(0, idx + 3), value: label.slice(idx + 3) }
-}
-
-function getInitialThemeMode(): LoginThemeMode {
-  if (typeof window === 'undefined') return 'dark'
-  const stored = window.localStorage.getItem('theme')
-  if (stored === 'light' || stored === 'dark') return stored
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-}
-
-function applyThemeMode(mode: LoginThemeMode) {
-  document.documentElement.classList.remove('light', 'dark')
-  document.documentElement.classList.add(mode)
-  document.documentElement.setAttribute('data-theme', mode)
-  document.documentElement.style.colorScheme = mode
-  window.localStorage.setItem('theme', mode)
 }
 
 function MetaLine({
@@ -298,7 +286,7 @@ function MetaLine({
 }) {
   const cls = valueClassName ?? 'text-accent'
   return (
-    <div className="flex justify-between border-b border-dashed border-border pt-1">
+    <div className="flex justify-between pt-1">
       <span>{label}</span>
       {href ? (
         <a href={href} target="_blank" rel="noreferrer" className={cn(cls, 'transition-opacity hover:opacity-80')}>
@@ -340,7 +328,7 @@ function SignInForm({
 }) {
   return (
     <form onSubmit={onSubmit} className="mx-auto my-auto w-full max-w-[272px] max-lg:max-w-[320px]">
-      <h1 className="m-0 text-2xl font-semibold tracking-[-0.03em] text-fg">Sign in</h1>
+      <h1 className="m-0 font-display text-2xl font-semibold tracking-[-0.03em] text-fg">Sign in</h1>
       <p className="mt-1 font-mono text-xs text-fg-dim">to continue to llama-dash</p>
       <Field label="username or email" value={username} onChange={setUsername} autoComplete="username webauthn" />
       <PasswordField
@@ -351,12 +339,7 @@ function SignInForm({
         onAction={onResetPassword}
       />
       <label className="mt-4 flex cursor-pointer items-center gap-2 font-mono text-[11px] text-fg-muted">
-        <input
-          type="checkbox"
-          checked={remember}
-          onChange={(event) => setRemember(event.currentTarget.checked)}
-          className="size-3 cursor-pointer accent-accent"
-        />
+        <Checkbox checked={remember} onChange={(event) => setRemember(event.currentTarget.checked)} />
         remember this browser · 30 days
       </label>
       {error ? <ErrorBox error={error} /> : null}
@@ -401,7 +384,7 @@ function SignUpForm({
 }) {
   return (
     <form onSubmit={onSubmit} className="mx-auto my-auto w-full max-w-[272px] max-lg:max-w-[320px]">
-      <h1 className="m-0 text-2xl font-semibold tracking-[-0.03em] text-fg">Create operator</h1>
+      <h1 className="m-0 font-display text-2xl font-semibold tracking-[-0.03em] text-fg">Create operator</h1>
       <p className="mt-1 font-mono text-xs text-fg-dim">first account on this instance · will be granted admin</p>
       <Field label="username" value={username} onChange={setUsername} autoComplete="username" />
       <Field label="email" value={email} onChange={setEmail} autoComplete="email" type="email" />
@@ -524,8 +507,17 @@ function SubmitButton({ pending, label, pendingLabel }: { pending: boolean; labe
   )
 }
 
+// Each failed attempt clears the error before setting it again, so this remounts and the shake
+// replays on every failure.
 function ErrorBox({ error }: { error: string }) {
-  return <div className="mt-4 rounded border border-err bg-err-bg px-3 py-2 text-xs text-err">{error}</div>
+  return (
+    <div
+      role="alert"
+      className="t-input is-shaking mt-4 rounded border border-err bg-err-bg px-3 py-2 text-xs text-err"
+    >
+      {error}
+    </div>
+  )
 }
 
 function safeRedirect(value: string | undefined): string {

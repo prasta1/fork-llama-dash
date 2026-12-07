@@ -31,12 +31,6 @@ export const ApiRequestSchema = v.object({
   routingTargetCredentialId: v.nullable(v.string()),
   routingRoutedModel: v.nullable(v.string()),
   credentialInjectionJson: v.nullable(v.string()),
-  compressionPolicyId: v.optional(v.nullable(v.string())),
-  compressionPolicyName: v.optional(v.nullable(v.string())),
-  compressionStatus: v.optional(v.nullable(v.string())),
-  compressionInputTokens: v.optional(v.nullable(v.number())),
-  compressionOutputTokens: v.optional(v.nullable(v.number())),
-  compressionElapsedMs: v.optional(v.nullable(v.number())),
 })
 
 export type ApiRequest = v.InferOutput<typeof ApiRequestSchema>
@@ -48,6 +42,10 @@ export const ApiRequestDetailSchema = v.object({
   responseHeaders: v.nullable(v.string()),
   responseBody: v.nullable(v.string()),
   streamCloseMs: v.nullable(v.number()),
+  prefillMs: v.nullable(v.number()),
+  decodeMs: v.nullable(v.number()),
+  firstOutputMs: v.nullable(v.number()),
+  outputSpanMs: v.nullable(v.number()),
   clientName: v.nullable(v.string()),
   endUserId: v.nullable(v.string()),
   sessionId: v.nullable(v.string()),
@@ -73,11 +71,43 @@ export const RequestsListResponseSchema = v.object({
   mcpHiddenCount: v.optional(v.number()),
 })
 
-export const RequestDetailResponseSchema = v.object({
-  request: ApiRequestDetailSchema,
+export const RequestCountResponseSchema = v.object({ count: v.pipe(v.number(), v.integer(), v.minValue(0)) })
+
+export const RequestFilterOptionsSchema = v.object({
+  models: v.array(v.string()),
+  keys: v.array(v.string()),
+  hosts: v.array(v.string()),
+  /** Names of built-in keys (e.g. the Playground key), shown as buckets rather than real keys. */
+  systemKeys: v.optional(v.array(v.string()), []),
+})
+
+const CountsSchema = v.record(v.string(), v.number())
+
+/** Requests per filter option value in the current time range. */
+export const RequestFilterCountsSchema = v.object({
+  models: CountsSchema,
+  keys: CountsSchema,
+  hosts: CountsSchema,
+  routing: CountsSchema,
+})
+
+export type RequestFilterCounts = v.InferOutput<typeof RequestFilterCountsSchema>
+
+export const RequestPayloadsSchema = v.pick(ApiRequestDetailSchema, [
+  'requestHeaders',
+  'requestBody',
+  'responseHeaders',
+  'responseBody',
+])
+
+export const RequestMetadataResponseSchema = v.object({
+  request: v.omit(ApiRequestDetailSchema, ['requestHeaders', 'requestBody', 'responseHeaders', 'responseBody']),
   prevId: v.nullable(v.string()),
   nextId: v.nullable(v.string()),
 })
+
+export type ApiRequestMetadata = v.InferOutput<typeof RequestMetadataResponseSchema>['request']
+export type RequestPayloads = v.InferOutput<typeof RequestPayloadsSchema>
 
 export const ApiRequestStatsSchema = v.object({
   reqPerSec: v.number(),
@@ -104,4 +134,35 @@ export type ApiHistogramBucket = v.InferOutput<typeof ApiHistogramBucketSchema>
 
 export const HistogramResponseSchema = v.object({
   buckets: v.array(ApiHistogramBucketSchema),
+  bucketMs: v.optional(v.number()),
+  from: v.optional(v.number()),
+  to: v.optional(v.number()),
+  earliestRetainedAt: v.optional(v.nullable(v.number())),
+})
+
+export const RequestSessionSchema = v.object({
+  sessionId: v.nullable(v.string()),
+  requests: v.array(
+    v.object({
+      ...ApiRequestSchema.entries,
+      clientUserAgent: v.optional(v.nullable(v.string())),
+      payloads: v.pick(RequestPayloadsSchema, ['requestBody', 'responseBody']),
+    }),
+  ),
+  nextCursor: v.nullable(v.string()),
+  olderContext: v.optional(
+    v.nullable(
+      v.object({
+        id: v.string(),
+        statusCode: v.number(),
+        model: v.nullable(v.string()),
+        streamed: v.boolean(),
+        promptTokens: v.optional(v.nullable(v.number())),
+        endpoint: v.string(),
+        cacheReadTokens: v.optional(v.nullable(v.number())),
+        cacheCreationTokens: v.optional(v.nullable(v.number())),
+        payloads: v.pick(RequestPayloadsSchema, ['requestBody', 'responseBody']),
+      }),
+    ),
+  ),
 })

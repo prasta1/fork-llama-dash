@@ -1,3 +1,4 @@
+import { ShimmerText } from '../../components/ShimmerText'
 import { useNavigate } from '@tanstack/react-router'
 import { Suspense, lazy, useCallback } from 'react'
 import { PageHeader } from '../../components/PageHeader'
@@ -10,6 +11,9 @@ const PlaygroundImage = lazy(() => import('./PlaygroundImage').then((mod) => ({ 
 const PlaygroundSpeech = lazy(() => import('./PlaygroundSpeech').then((mod) => ({ default: mod.PlaygroundSpeech })))
 const PlaygroundTranscribe = lazy(() =>
   import('./PlaygroundTranscribe').then((mod) => ({ default: mod.PlaygroundTranscribe })),
+)
+const PlaygroundRealtime = lazy(() =>
+  import('./PlaygroundRealtime').then((mod) => ({ default: mod.PlaygroundRealtime })),
 )
 
 type Props = {
@@ -57,6 +61,7 @@ export function PlaygroundPage({ searchTab }: Props) {
           {tab === 'image' ? <PlaygroundImage /> : null}
           {tab === 'speech' ? <PlaygroundSpeech /> : null}
           {tab === 'transcribe' ? <PlaygroundTranscribe /> : null}
+          {tab === 'realtime' ? <PlaygroundRealtime /> : null}
         </Suspense>
       </div>
     </div>
@@ -66,7 +71,9 @@ export function PlaygroundPage({ searchTab }: Props) {
 function PlaygroundTabPending({ label }: { label: string }) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center bg-surface-1 p-6">
-      <div className="font-mono text-xs text-fg-dim">loading {label} workspace...</div>
+      <div className="font-mono text-xs text-fg-dim">
+        <ShimmerText text={`loading ${label} workspace…`} />
+      </div>
     </div>
   )
 }

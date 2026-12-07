@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Sparkline } from '../../components/Sparkline'
 
 /**
- * `tone` is the *state* the value is reporting, not the identity of the metric.
- * The error-rate card previously passed a static `color="var(--err)"`, so it
- * drew red at 0.0% — the loudest element on the dashboard reporting that
- * nothing was wrong.
+ * `tone` is the *state* the value is reporting, not the identity of the metric,
+ * so an error-rate card at 0.0% stays neutral rather than drawing red.
  */
 type StatTone = 'neutral' | 'err'
 
@@ -31,11 +29,10 @@ export function DashboardStatCard({ label, value, unit, sparkline, tone = 'neutr
         <span className={tone === 'err' ? 'stat-card-value text-err' : 'stat-card-value'}>{animated}</span>
         <span className="stat-card-unit">{unit}</span>
       </div>
-      {sparkline ? (
-        <div className="opacity-90">
-          <Sparkline data={sparkline} height={32} color={TONE_COLOR[tone]} showEndpointDot />
-        </div>
-      ) : null}
+      {/* Fixed-height slot so the card keeps its loaded height before data arrives. */}
+      <div className="h-8 opacity-90">
+        {sparkline ? <Sparkline data={sparkline} height={32} color={TONE_COLOR[tone]} showEndpointDot /> : null}
+      </div>
     </div>
   )
 }

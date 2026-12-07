@@ -1,9 +1,10 @@
 import { useMatches } from '@tanstack/react-router'
 import { Menu } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
-import { formatVersionLabel } from '../lib/format'
+import { useEffect, useState } from 'react'
+import { formatRate, formatVersionLabel } from '../lib/format'
 import { useMobileMenu } from '../lib/use-mobile-menu'
 import { useHealth, useModelCounts, useRequestStats } from '../lib/queries'
+import { InferencePausedIndicator } from './InferencePausedIndicator'
 import { StatusDot } from './StatusDot'
 import { Tooltip } from './Tooltip'
 
@@ -19,13 +20,13 @@ function resolveTitle(pathname: string): string {
   if (normalized.startsWith('/keys/')) return 'API Key Detail'
   if (normalized === '/config') return 'Config'
   if (normalized === '/settings') return 'Settings'
-  if (normalized === '/endpoints') return 'Endpoints'
+  if (normalized === '/connect') return 'Connect'
   if (normalized === '/policies') return 'Policies'
   if (normalized === '/system') return 'System'
   return 'llama-dash'
 }
 
-export function TopBar({ actions }: { actions?: ReactNode }) {
+export function TopBar() {
   const { toggle } = useMobileMenu()
   const matches = useMatches()
   const leaf = matches[matches.length - 1]?.pathname ?? '/'
@@ -45,7 +46,7 @@ export function TopBar({ actions }: { actions?: ReactNode }) {
       <span className="w-px self-stretch bg-border my-2.5 mx-1 max-md:hidden" aria-hidden="true" />
       <TopBarLiveStats />
       <div className="ml-auto flex items-center gap-1.5">
-        {actions}
+        <InferencePausedIndicator />
         <TopBarClock />
       </div>
     </header>
@@ -123,12 +124,6 @@ function TopBarClock() {
       {mounted ? formatDatetime(now) : '—'}
     </span>
   )
-}
-
-function formatRate(v: number): string {
-  if (v === 0) return '0.0'
-  if (v < 0.1) return v.toFixed(2)
-  return v.toFixed(1)
 }
 
 function formatDatetime(d: Date): string {

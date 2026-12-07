@@ -1,66 +1,180 @@
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { ShimmerText } from '../../components/ShimmerText'
+import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { Search, X } from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { ChevronDown, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { RequestsSearch } from '../../routes/requests.index'
 import { DurationBar } from '../../components/DurationBar'
 import { PageHeader } from '../../components/PageHeader'
+import {
+  ResponsiveDisclosure,
+  ResponsiveDisclosurePanel,
+  ResponsiveDisclosureTrigger,
+} from '../../components/ResponsiveDisclosure'
 import { RouteError } from '../../components/RouteError'
 import { StatusCell } from '../../components/StatusCell'
-import { StatusDot } from '../../components/StatusDot'
 import { cn } from '../../lib/cn'
-import { formatCompactNumber } from '../../lib/format'
 import { isTypingTarget } from '../../lib/is-typing-target'
+import {
+  DEFAULT_REQUEST_TIMEFRAME,
+  mergeRequestIntervals,
+  requestMatchesIntervals,
+  type RequestInterval,
+} from '../../lib/request-timeframe'
 import { isLeaderPending } from '../../lib/nav-leader'
-import { useAttributionSettings, useRequestHistogram, useRequestsList } from '../../lib/queries'
+import {
+  requestQueryOptions,
+  useAttributionSettings,
+  useRequestFilterCounts,
+  useRequestFilterOptions,
+  useRequestHistogram,
+  useRequestsList,
+} from '../../lib/queries'
 import { useMediaQuery } from '../../lib/use-media-query'
-import { formatCostUsd } from './requestDetailUtils'
+import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
+import { RequestsFilterSidebar } from './RequestsFilterSidebar'
+import { RequestsMatchCount } from './RequestsMatchCount'
 import { RequestsHistogram } from './RequestsHistogram'
 import { RequestsPageSkeleton } from './RequestsPageSkeleton'
+import { RequestsPaginationCard } from './RequestsPaginationCard'
+import { RequestsTimeframePicker } from './RequestsTimeframePicker'
 import { RequestsSortHeader } from './RequestsSortHeader'
 import { RequestsVirtualColgroup } from './RequestsVirtualColgroup'
+import { formatCostUsd } from './requestDetailUtils'
+import { shouldLoadNextRequestPage } from './requestPagination'
 import {
   colWidthsFor,
-  REQUESTS_ALL_COLS,
+  formatWhen,
+  REQUEST_HOST_FILTER_NONE,
   REQUEST_KEY_FILTER_NONE,
   REQUEST_KEY_FILTER_PROXY,
+  REQUESTS_ALL_COLS,
   REQUESTS_ROW_HEIGHT,
+  type RequestListFilters,
   type RequestsColKey,
-  formatWhen,
-  isProxyRequestKey,
   requestKeyLabel,
   requestKeyNameFilterValue,
-  requestMatchesKeyFilter,
-  type RoutingFilter,
-  sortVal,
   type SortDir,
   type SortKey,
   type StatusFilter,
+  toOption,
+  withSelected,
 } from './requestsListUtils'
+import {
+  ALL_SET_FILTER,
+  isSetFilterActive,
+  isSetFilterEmpty,
+  requestKeyFilterLabel,
+  type SetFilter,
+} from '../../lib/request-filters'
+import { type RequestsSearch, setFilterFromSearch, setFilterSearchPatch } from './requestsSearch'
+import { useFreshRowIds } from './use-fresh-row-ids'
 
 const requestsRouteApi = getRouteApi('/requests/')
+const MOBILE_TABLE_WIDTH = 600
 
 export function RequestsPage() {
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const routeSearch = requestsRouteApi.useSearch()
+  const timeframe = routeSearch.timeframe ?? DEFAULT_REQUEST_TIMEFRAME
+  const from = routeSearch.from
+  const to = routeSearch.to
   const showMcpRelays = routeSearch.mcp === true
-  const { data, error, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useRequestsList()
-  const { data: histogram } = useRequestHistogram()
+  const statusFilter: StatusFilter = routeSearch.status ?? 'all'
+  const selectedRanges = routeSearch.ranges ?? NO_RANGES
   const { data: attribution } = useAttributionSettings()
+  const filterOptionsQuery = useRequestFilterOptions()
+  const filterOptions = filterOptionsQuery.data
 
   const search = routeSearch.q ?? ''
-  const statusFilter: StatusFilter = routeSearch.status ?? 'all'
-  const modelFilter: string = routeSearch.model ?? 'all'
+  const modelFilter = useMemo(
+    () => setFilterFromSearch({ model: routeSearch.model, model_not: routeSearch.model_not }, 'model'),
+    [routeSearch.model, routeSearch.model_not],
+  )
   const sortKey: SortKey = routeSearch.sortKey ?? 'startedAt'
   const sortDir: SortDir = routeSearch.sortDir ?? 'desc'
-  const keyFilter: string = routeSearch.key ?? 'all'
-  const routingFilter: RoutingFilter = routeSearch.routing ?? 'all'
+  const keyFilter = useMemo(
+    () => setFilterFromSearch({ key: routeSearch.key, key_not: routeSearch.key_not }, 'key'),
+    [routeSearch.key, routeSearch.key_not],
+  )
+  const routingFilter = useMemo(
+    () => setFilterFromSearch({ routing: routeSearch.routing, routing_not: routeSearch.routing_not }, 'routing'),
+    [routeSearch.routing, routeSearch.routing_not],
+  )
   const clientFilter = routeSearch.client ?? ''
-  const hostFilter: string = routeSearch.host ?? 'all'
+  const hostFilter = useMemo(
+    () => setFilterFromSearch({ host: routeSearch.host, host_not: routeSearch.host_not }, 'host'),
+    [routeSearch.host, routeSearch.host_not],
+  )
   const endUserFilter = routeSearch.endUser ?? ''
   const sessionFilter = routeSearch.session ?? ''
   const [searchDraft, setSearchDraft] = useState(search)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const hasLocalFilters =
+    searchDraft !== '' ||
+    isSetFilterActive(modelFilter) ||
+    isSetFilterActive(keyFilter) ||
+    isSetFilterActive(routingFilter) ||
+    clientFilter !== '' ||
+    isSetFilterActive(hostFilter) ||
+    endUserFilter !== '' ||
+    sessionFilter !== ''
 
+  const filters = useMemo<RequestListFilters>(
+    () => ({
+      statusFilter,
+      modelFilter,
+      keyFilter,
+      routingFilter,
+      clientFilter,
+      hostFilter,
+      endUserFilter,
+      sessionFilter,
+    }),
+    [statusFilter, modelFilter, keyFilter, routingFilter, clientFilter, hostFilter, endUserFilter, sessionFilter],
+  )
+  const [debouncedAttribution, setDebouncedAttribution] = useState({ clientFilter, endUserFilter, sessionFilter })
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedAttribution({ clientFilter, endUserFilter, sessionFilter }), 180)
+    return () => window.clearTimeout(timer)
+  }, [clientFilter, endUserFilter, sessionFilter])
+  const queryFilters = useMemo(
+    () => ({
+      ...filters,
+      ...debouncedAttribution,
+      search,
+      includeMcp: showMcpRelays,
+      sortKey,
+      sortDir,
+      timeframe,
+      from,
+      to,
+      ranges: selectedRanges,
+    }),
+    [filters, debouncedAttribution, search, showMcpRelays, sortKey, sortDir, timeframe, from, to, selectedRanges],
+  )
+  const { data, error, isLoading, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
+    useRequestsList([], statusFilter, queryFilters)
+
+  const histogramFilters = useMemo(
+    () => ({ ...queryFilters, ranges: undefined, sortKey: undefined, sortDir: undefined }),
+    [queryFilters],
+  )
+  const {
+    data: histogramData,
+    isError: histogramError,
+    refetch: refetchHistogram,
+  } = useRequestHistogram(histogramFilters, statusFilter)
+  const histogram = histogramData?.buckets
+  const bucketMs = histogramData?.bucketMs ?? 60_000
+  const selectedBuckets = useMemo(
+    () =>
+      histogram
+        ?.filter((b) => selectedRanges.length && requestMatchesIntervals(b.timestamp, selectedRanges))
+        .map((b) => b.timestamp) ?? [],
+    [histogram, selectedRanges],
+  )
   const updateSearch = useCallback(
     (patch: Partial<RequestsSearch>) => {
       navigate({
@@ -69,7 +183,8 @@ export function RequestsPage() {
           const next: Record<string, unknown> = { ...prev, ...patch }
           for (const k of Object.keys(patch)) {
             const v = next[k]
-            if (v === undefined || v === '' || v === 'all') delete next[k]
+            // Empty arrays stay: an empty inclusion list means "nothing selected".
+            if (v === undefined || v === '' || (v === 'all' && k !== 'timeframe')) delete next[k]
           }
           return next as RequestsSearch
         },
@@ -79,7 +194,17 @@ export function RequestsPage() {
     [navigate],
   )
 
+  const setSelectedRanges = useCallback(
+    (ranges: RequestInterval[]) => updateSearch({ ranges: ranges.length ? ranges : undefined }),
+    [updateSearch],
+  )
+  const selectBuckets = useCallback(
+    (timestamps: number[]) =>
+      setSelectedRanges(mergeRequestIntervals(timestamps.map((from) => ({ from, to: from + bucketMs })))),
+    [bucketMs, setSelectedRanges],
+  )
   const [selectedIdx, setSelectedIdx] = useState(-1)
+  const [hoveredRequestId, setHoveredRequestId] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -95,85 +220,85 @@ export function RequestsPage() {
 
   const allRows = useMemo(() => data?.pages.flatMap((p) => p.requests) ?? [], [data])
 
-  const models = useMemo(() => {
-    const set = new Set<string>()
-    for (const r of allRows) if (r.model) set.add(r.model)
-    return Array.from(set).sort()
-  }, [allRows])
+  const models = filterOptions?.models ?? NO_VALUES
+  const keyNames = filterOptions?.keys ?? NO_VALUES
+  const hosts = filterOptions?.hosts ?? NO_VALUES
 
-  const keyNames = useMemo(() => {
-    const set = new Set<string>()
-    for (const r of allRows) if (r.keyName) set.add(r.keyName)
-    return Array.from(set).sort()
-  }, [allRows])
-  const hasProxyRequests = useMemo(() => allRows.some(isProxyRequestKey), [allRows])
+  const systemKeys = filterOptions?.systemKeys ?? NO_VALUES
 
-  const hosts = useMemo(() => {
-    const set = new Set<string>()
-    for (const r of allRows) if (r.clientHost) set.add(r.clientHost)
-    return Array.from(set).sort()
-  }, [allRows])
-
-  const filtered = useMemo(
+  const modelOptions = useMemo(
+    () => withSelected(models.map(toOption), modelFilter.values),
+    [models, modelFilter.values],
+  )
+  const keyOptions = useMemo(
     () =>
-      applyRequestFilters(allRows, {
-        statusFilter,
-        modelFilter,
-        keyFilter,
-        routingFilter,
-        clientFilter,
-        hostFilter,
-        endUserFilter,
-        sessionFilter,
-        search: searchDraft,
-      }),
-    [
-      allRows,
-      statusFilter,
-      modelFilter,
-      keyFilter,
-      routingFilter,
-      clientFilter,
-      hostFilter,
-      endUserFilter,
-      sessionFilter,
-      searchDraft,
-    ],
+      withSelected(
+        [
+          { value: REQUEST_KEY_FILTER_PROXY, label: 'proxy' },
+          { value: REQUEST_KEY_FILTER_NONE, label: 'No key', system: true },
+          ...keyNames.map((k) => ({ value: requestKeyNameFilterValue(k), label: k, system: systemKeys.includes(k) })),
+        ],
+        keyFilter.values,
+        (value) => ({ value, label: requestKeyFilterLabel(value) }),
+      ),
+    [keyNames, systemKeys, keyFilter.values],
   )
+  const hostOptions = useMemo(
+    () =>
+      withSelected(
+        [{ value: REQUEST_HOST_FILTER_NONE, label: 'No host', system: true }, ...hosts.map(toOption)],
+        hostFilter.values,
+      ),
+    [hosts, hostFilter.values],
+  )
+  const { data: filterCounts } = useRequestFilterCounts({ timeframe, from, to, includeMcp: showMcpRelays })
 
-  const mcpCount = useMemo(() => filtered.filter(isMcpRelayRequest).length, [filtered])
-  const displayed = useMemo(
-    () => (showMcpRelays ? filtered : filtered.filter((r) => !isMcpRelayRequest(r))),
-    [filtered, showMcpRelays],
-  )
+  const displayed = allRows
 
   useEffect(() => {
-    if (modelFilter === 'all' || models.length === 0) return
-    if (models.includes(modelFilter)) return
-    const match = models.find((m) => m === modelFilter || m.endsWith(`/${modelFilter}`))
-    if (match) updateSearch({ model: match })
+    const values = modelFilter.values
+    if (values.length === 0 || models.length === 0) return
+    if (values.every((f) => models.includes(f))) return
+    const resolved = values.map((f) => models.find((m) => m === f || m.endsWith(`/${f}`)) ?? f)
+    if (resolved.some((m, i) => m !== values[i]))
+      updateSearch(setFilterSearchPatch('model', { mode: modelFilter.mode, values: resolved }))
   }, [models, modelFilter, updateSearch])
 
-  const rows = useMemo(() => {
-    const sorted = [...displayed]
-    const dir = sortDir === 'asc' ? 1 : -1
-    sorted.sort((a, b) => {
-      const av = sortVal(a, sortKey)
-      const bv = sortVal(b, sortKey)
-      if (av < bv) return -1 * dir
-      if (av > bv) return 1 * dir
-      return 0
-    })
-    return sorted
-  }, [displayed, sortKey, sortDir])
+  const freshRowIds = useFreshRowIds(allRows, queryFilters)
+  // Every filter change is a new query key, so isLoading flips back to true. Only the first load
+  // gets the page skeleton; later loads keep the sidebar mounted and skip the reveal fade.
+  const [hasLoaded, setHasLoaded] = useState(false)
+  if (data && !hasLoaded) setHasLoaded(true)
+  const showPageSkeleton = isLoading && !hasLoaded
+  const reveal = useSkeletonReveal(showPageSkeleton)
+  const rows = displayed
+
+  const prefetchId = hoveredRequestId ?? rows[selectedIdx]?.id
+  useEffect(() => {
+    if (!prefetchId) return
+    // Ignore rows crossed while moving the pointer or quickly stepping with j/k.
+    const timer = window.setTimeout(() => {
+      void qc.prefetchQuery(requestQueryOptions(prefetchId, 'low'))
+    }, 100)
+    return () => window.clearTimeout(timer)
+  }, [prefetchId, qc])
+
+  const openRequest = useCallback(
+    (id: string) => {
+      void qc.prefetchQuery(requestQueryOptions(id))
+      void navigate({ to: '/requests/$id', params: { id } })
+    },
+    [navigate, qc],
+  )
 
   const errCount = useMemo(() => displayed.filter((r) => r.statusCode >= 400).length, [displayed])
-  const maxDuration = useMemo(() => Math.max(0, ...rows.map((r) => r.durationMs)), [rows])
+  const maxDuration = useMemo(() => rows.reduce((max, row) => Math.max(max, row.durationMs), 0), [rows])
 
   // responsive column visibility — table-layout:fixed so colgroup must match cells
-  const dropCacheCost = useMediaQuery('(max-width: 1280px)')
-  const dropTokens = useMediaQuery('(max-width: 1100px)')
-  const dropApiKey = useMediaQuery('(max-width: 900px)')
+  const dropCacheCost = useMediaQuery('(max-width: 1600px)')
+  const dropTokens = useMediaQuery('(max-width: 1280px)')
+  const dropApiKey = useMediaQuery('(max-width: 1400px)')
+  const mobile = useMediaQuery('(max-width: 768px)')
   const visibleCols = useMemo(() => {
     const set = new Set<RequestsColKey>(REQUESTS_ALL_COLS)
     if (dropApiKey) set.delete('apiKey')
@@ -194,8 +319,29 @@ export function RequestsPage() {
   const showTokIn = visibleCols.has('tokIn')
   const showTokOut = visibleCols.has('tokOut')
 
-  const fetchNextRef = useRef({ hasNextPage, isFetchingNextPage, fetchNextPage, rowCount: rows.length })
-  fetchNextRef.current = { hasNextPage, isFetchingNextPage, fetchNextPage, rowCount: rows.length }
+  const fetchNextRef = useRef({
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    hasLocalFilters,
+    fetchNextPage,
+    rowCount: rows.length,
+  })
+  fetchNextRef.current = {
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    hasLocalFilters,
+    fetchNextPage,
+    rowCount: rows.length,
+  }
+
+  const loadNextIfNearEnd = useCallback((lastIndex: number | undefined) => {
+    const next = fetchNextRef.current
+    if (shouldLoadNextRequestPage({ ...next, lastIndex })) {
+      void next.fetchNextPage({ cancelRefetch: false })
+    }
+  }, [])
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -203,14 +349,13 @@ export function RequestsPage() {
     estimateSize: () => REQUESTS_ROW_HEIGHT,
     overscan: 20,
     onChange: (v) => {
-      const last = v.getVirtualItems().at(-1)
-      if (!last) return
-      const next = fetchNextRef.current
-      if (last.index >= next.rowCount - 20 && next.hasNextPage && !next.isFetchingNextPage) {
-        next.fetchNextPage()
-      }
+      loadNextIfNearEnd(v.getVirtualItems().at(-1)?.index)
     },
   })
+
+  useEffect(() => {
+    if (!isFetching && !isFetchNextPageError) loadNextIfNearEnd(virtualizer.getVirtualItems().at(-1)?.index)
+  }, [isFetching, isFetchNextPageError, virtualizer, loadNextIfNearEnd])
 
   useEffect(() => {
     if (selectedIdx >= 0) virtualizer.scrollToIndex(selectedIdx, { align: 'auto' })
@@ -218,9 +363,11 @@ export function RequestsPage() {
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // isTypingTarget walks the composed path, so it also catches
-      // contenteditable and nested wrappers that a bare tagName check missed —
-      // and it doesn't treat <input type="button"> as typing.
+      if (
+        e.defaultPrevented ||
+        (e.target as HTMLElement).closest?.('[data-request-histogram], [data-request-timeframe]')
+      )
+        return
       if (isTypingTarget(e)) {
         setSelectedIdx(-1)
         if (e.key === 'Escape') (e.target as HTMLElement).blur()
@@ -233,7 +380,8 @@ export function RequestsPage() {
 
       if (e.key === '/' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault()
-        searchRef.current?.focus()
+        setFiltersOpen(true)
+        requestAnimationFrame(() => searchRef.current?.focus())
         return
       }
 
@@ -247,10 +395,10 @@ export function RequestsPage() {
         setSelectedIdx((i) => Math.max(i - 1, 0))
       } else if (e.key === 'Enter' && selectedIdx >= 0 && selectedIdx < rows.length) {
         e.preventDefault()
-        navigate({ to: '/requests/$id', params: { id: rows[selectedIdx].id } })
+        openRequest(rows[selectedIdx].id)
       }
     },
-    [rows, selectedIdx, navigate],
+    [rows, selectedIdx, openRequest],
   )
 
   useEffect(() => {
@@ -265,6 +413,9 @@ export function RequestsPage() {
   }, [])
 
   const toggleSort = (key: SortKey) => {
+    setSelectedIdx(-1)
+    setHoveredRequestId(null)
+    scrollRef.current?.scrollTo({ top: 0 })
     if (sortKey === key) {
       const nextDir: SortDir = sortDir === 'asc' ? 'desc' : 'asc'
       updateSearch({ sortDir: nextDir, sortKey: key })
@@ -277,16 +428,51 @@ export function RequestsPage() {
   const hasFilters =
     searchDraft !== '' ||
     statusFilter !== 'all' ||
-    modelFilter !== 'all' ||
-    keyFilter !== 'all' ||
-    routingFilter !== 'all' ||
+    isSetFilterActive(modelFilter) ||
+    isSetFilterActive(keyFilter) ||
+    isSetFilterActive(routingFilter) ||
     showMcpRelays ||
     clientFilter !== '' ||
-    hostFilter !== 'all' ||
+    isSetFilterActive(hostFilter) ||
     endUserFilter !== '' ||
-    sessionFilter !== ''
+    sessionFilter !== '' ||
+    selectedRanges.length > 0 ||
+    timeframe !== DEFAULT_REQUEST_TIMEFRAME
 
-  if (error) {
+  const emptySetFilters = (
+    [
+      { dim: 'model', noun: 'models', filter: modelFilter },
+      { dim: 'key', noun: 'keys', filter: keyFilter },
+      { dim: 'routing', noun: 'routing', filter: routingFilter },
+      { dim: 'host', noun: 'hosts', filter: hostFilter },
+    ] as const satisfies ReadonlyArray<{ dim: string; noun: string; filter: SetFilter }>
+  ).filter((f) => isSetFilterEmpty(f.filter))
+
+  const clearFilters = () => {
+    setSearchDraft('')
+    updateSearch({
+      ranges: undefined,
+      timeframe: undefined,
+      from: undefined,
+      to: undefined,
+      q: undefined,
+      status: undefined,
+      model: undefined,
+      key: undefined,
+      routing: undefined,
+      host: undefined,
+      model_not: undefined,
+      key_not: undefined,
+      routing_not: undefined,
+      host_not: undefined,
+      mcp: undefined,
+      client: undefined,
+      endUser: undefined,
+      session: undefined,
+    })
+  }
+
+  if (error && !data) {
     return <RouteError kicker="dsh · requests" title="Failed to load requests" message={error.message} />
   }
 
@@ -296,427 +482,362 @@ export function RequestsPage() {
         <PageHeader
           kicker="req · log"
           title="Request log"
-          subtitle="proxied API calls, newest first"
+          subtitle="proxied API calls across retained history"
           variant="integrated"
           action={
-            <span className="live-badge requests-live-badge">
-              <StatusDot tone="ok" live />
-              live
-            </span>
+            <RequestsTimeframePicker
+              value={{ timeframe, from, to }}
+              earliestRetainedAt={histogramData?.earliestRetainedAt}
+              onChange={(value) => {
+                setSelectedIdx(-1)
+                scrollRef.current?.scrollTo({ top: 0 })
+                updateSearch({ ...value, ranges: undefined })
+              }}
+            />
           }
         />
 
-        {isLoading ? (
+        {showPageSkeleton ? (
           <RequestsPageSkeleton />
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-[240px_minmax(0,1fr)] items-stretch gap-0 max-[1280px]:grid-cols-[200px_minmax(0,1fr)] max-[1100px]:grid-cols-[180px_minmax(0,1fr)] max-[900px]:grid-cols-1">
-            <aside className="h-full border-border bg-surface-1 px-4 py-4 font-mono text-[11px] text-fg max-[900px]:border-r-0 max-[900px]:border-b">
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Search</div>
-                <div className="relative min-w-0">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-dim"
-                    size={14}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={searchRef}
-                    type="text"
-                    className="h-8 w-full rounded border border-border-strong bg-surface-2 px-7 pr-7 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                    placeholder="endpoint, model, status"
-                    value={searchDraft}
-                    onChange={(e) => setSearchDraft(e.target.value)}
-                  />
-                  {!searchDraft ? (
-                    <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-[3px] border border-border px-[3px] py-0 font-mono text-[10px] text-fg-faint">
-                      /
-                    </span>
-                  ) : null}
-                  {searchDraft ? (
-                    <button
-                      type="button"
-                      className="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-[3px] bg-transparent p-0 text-fg-dim transition-colors hover:bg-surface-3 hover:text-fg"
-                      onClick={() => {
-                        setSearchDraft('')
-                        updateSearch({ q: undefined })
-                      }}
-                      aria-label="Clear search"
-                    >
-                      <X size={12} strokeWidth={2} />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Status</div>
-                <select
-                  className="select-native h-8 w-full cursor-pointer rounded border border-border-strong bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  value={statusFilter}
-                  onChange={(e) => updateSearch({ status: e.target.value as StatusFilter })}
-                >
-                  <option value="all">All status</option>
-                  <option value="ok">Success</option>
-                  <option value="err">Errors</option>
-                </select>
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Model</div>
-                <select
-                  className="select-native h-8 w-full cursor-pointer rounded border border-border-strong bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  value={modelFilter}
-                  onChange={(e) => updateSearch({ model: e.target.value })}
-                >
-                  <option value="all">All models</option>
-                  {models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Key</div>
-                <select
-                  className="select-native h-8 w-full cursor-pointer rounded border border-border-strong bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  value={keyFilter}
-                  onChange={(e) => updateSearch({ key: e.target.value })}
-                >
-                  <option value="all">All keys</option>
-                  {hasProxyRequests ? <option value={REQUEST_KEY_FILTER_PROXY}>proxy</option> : null}
-                  <option value={REQUEST_KEY_FILTER_NONE}>No key</option>
-                  {keyNames.map((k) => (
-                    <option key={k} value={requestKeyNameFilterValue(k)}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Routing</div>
-                <select
-                  className="select-native h-8 w-full cursor-pointer rounded border border-border-strong bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  value={routingFilter}
-                  onChange={(e) => updateSearch({ routing: e.target.value as RoutingFilter })}
-                >
-                  <option value="all">All requests</option>
-                  <option value="routed">Routed only</option>
-                  <option value="unrouted">Unrouted only</option>
-                </select>
-              </div>
-
-              <label className="mb-4 flex cursor-pointer items-center gap-2 rounded border border-border bg-surface-2 px-2.5 py-2 text-fg-dim transition-colors hover:border-border-strong hover:text-fg">
-                <input
-                  type="checkbox"
-                  className="accent-accent"
-                  checked={showMcpRelays}
-                  onChange={(e) => updateSearch({ mcp: e.target.checked ? true : undefined })}
-                />
-                <span className="flex min-w-0 flex-1 items-center justify-between gap-2 text-fg">
-                  <span className="truncate">Show MCP reqs</span>
-                  <span className="shrink-0 text-fg-faint">
-                    {`${formatCompactNumber(mcpCount)} ${showMcpRelays ? 'visible' : 'hidden'}`}
-                  </span>
-                </span>
-              </label>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">Host</div>
-                <select
-                  className="select-native h-8 w-full cursor-pointer rounded border border-border-strong bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  value={hostFilter}
-                  onChange={(e) => updateSearch({ host: e.target.value })}
-                >
-                  <option value="all">All hosts</option>
-                  <option value="__none__">No host</option>
-                  {hosts.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">
-                  Client
-                  <span className="ml-1.5 normal-case tracking-normal text-fg-faint">
-                    {attribution?.clientNameHeader ?? 'x-client-name'}
-                  </span>
-                </div>
-                <input
-                  className="h-8 rounded border border-border-strong bg-surface-2 px-2 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  type="text"
-                  value={clientFilter}
-                  onChange={(e) => updateSearch({ client: e.target.value })}
-                  placeholder="claude-code"
-                  autoComplete="off"
-                  data-1p-ignore
-                  data-lpignore="true"
-                  data-bwignore="true"
-                />
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">
-                  End user
-                  <span className="ml-1.5 normal-case tracking-normal text-fg-faint">
-                    {attribution?.endUserIdHeader ?? 'x-end-user-id'}
-                  </span>
-                </div>
-                <input
-                  className="h-8 rounded border border-border-strong bg-surface-2 px-2 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  type="text"
-                  value={endUserFilter}
-                  onChange={(e) => updateSearch({ endUser: e.target.value })}
-                  placeholder="alice"
-                  autoComplete="off"
-                  data-1p-ignore
-                  data-lpignore="true"
-                  data-bwignore="true"
-                />
-              </div>
-
-              <div className="mb-4 flex flex-col gap-1.5">
-                <div className="text-[10px] uppercase tracking-[0.12em] text-fg-dim">
-                  Session
-                  <span className="ml-1.5 normal-case tracking-normal text-fg-faint">
-                    {attribution?.sessionIdHeader ?? 'x-session-id'}
-                  </span>
-                </div>
-                <input
-                  className="h-8 rounded border border-border-strong bg-surface-2 px-2 font-mono text-xs text-fg outline-none transition-[border-color,box-shadow] duration-100 focus:border-accent focus:[box-shadow:var(--shadow-focus)]"
-                  type="text"
-                  value={sessionFilter}
-                  onChange={(e) => updateSearch({ session: e.target.value })}
-                  placeholder="sess_123"
-                  autoComplete="off"
-                  data-1p-ignore
-                  data-lpignore="true"
-                  data-bwignore="true"
-                />
-              </div>
-
-              {hasFilters ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs self-start"
-                  onClick={() => {
-                    setSearchDraft('')
-                    updateSearch({
-                      q: undefined,
-                      status: undefined,
-                      model: undefined,
-                      key: undefined,
-                      routing: undefined,
-                      mcp: undefined,
-                      host: undefined,
-                      client: undefined,
-                      endUser: undefined,
-                      session: undefined,
-                    })
-                  }}
-                >
-                  Clear filters
-                </button>
-              ) : null}
-            </aside>
+          <div
+            className={cn(
+              'grid min-h-0 flex-1 grid-cols-[240px_minmax(0,1fr)] items-stretch gap-0 max-[1280px]:grid-cols-[200px_minmax(0,1fr)] max-[1100px]:grid-cols-[180px_minmax(0,1fr)] max-[900px]:grid-cols-1 max-[900px]:grid-rows-[auto_minmax(400px,1fr)]',
+              reveal && 't-reveal',
+            )}
+          >
+            <RequestsFilterSidebar
+              open={filtersOpen}
+              onToggle={() => setFiltersOpen((open) => !open)}
+              searchRef={searchRef}
+              searchDraft={searchDraft}
+              onSearchDraftChange={setSearchDraft}
+              filters={filters}
+              showMcpRelays={showMcpRelays}
+              filterOptionsStatus={{
+                failed: filterOptionsQuery.isError,
+                cached: filterOptions !== undefined,
+                pending: filterOptionsQuery.isFetching,
+                onRetry: () => void filterOptionsQuery.refetch(),
+              }}
+              modelOptions={modelOptions}
+              keyOptions={keyOptions}
+              hostOptions={hostOptions}
+              counts={filterCounts}
+              attribution={attribution}
+              updateSearch={updateSearch}
+              hasFilters={hasFilters}
+              onClearFilters={clearFilters}
+            />
 
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 border-l border-border bg-surface-0 max-[900px]:border-l-0">
+              {histogramError ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-3 border-b border-border px-4 py-2 text-xs text-fg-muted"
+                >
+                  Traffic chart could not refresh.
+                  <button type="button" className="btn btn-xs" onClick={() => void refetchHistogram()}>
+                    Retry chart
+                  </button>
+                </div>
+              ) : null}
+              {histogramData?.earliestRetainedAt != null &&
+              (timeframe === 'all' ||
+                (histogramData.from !== undefined && histogramData.from < histogramData.earliestRetainedAt)) ? (
+                <p className="m-0 border-b border-border px-4 py-2 font-mono text-[11px] text-fg-dim">
+                  Only retained logs are available. Earliest request:{' '}
+                  {new Date(histogramData.earliestRetainedAt).toLocaleString()}.
+                </p>
+              ) : null}
               {histogram && histogram.length > 0 ? (
-                <section className="panel rounded-none! border-t-0! border-x-0! bg-surface-1!">
+                <ResponsiveDisclosure
+                  render={<section />}
+                  desktopMinWidth={768}
+                  className="panel rounded-none! border-t-0! border-x-0! bg-surface-1!"
+                >
                   <div className="histogram-header panel-head bg-transparent px-4">
-                    <div>
-                      <span className="panel-title">req/s</span>
+                    <ResponsiveDisclosureTrigger className="responsive-disclosure-trigger flex items-center gap-2 min-[768px]:hidden">
+                      <span className="panel-title">Traffic</span>
+                      {selectedRanges.length > 0 ? (
+                        <span className="panel-sub">{selectedRanges.length} selected ranges</span>
+                      ) : null}
+                      <ChevronDown className="responsive-disclosure-chevron size-4 text-fg-dim" aria-hidden="true" />
+                    </ResponsiveDisclosureTrigger>
+                    <div className="max-[767px]:hidden">
+                      <span className="panel-title">Requests</span>
                       <span className="panel-sub" style={{ marginLeft: 8 }}>
-                        last 60m · bucket 1m
+                        {Math.round(bucketMs / 60_000)}m buckets ·{' '}
+                        {timeframe === 'all' ? 'retained history' : timeframe === 'custom' ? 'custom range' : timeframe}
                       </span>
                     </div>
+                    {selectedRanges.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs ml-auto !inline-flex items-center"
+                        aria-label="Clear time filter"
+                        onClick={() => setSelectedRanges([])}
+                      >
+                        <X className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" /> <span>clear</span>
+                      </button>
+                    ) : null}
                   </div>
-                  <RequestsHistogram buckets={histogram} />
-                  <div className="histogram-labels px-4 pb-3">
-                    <span>-60m</span>
-                    <span>-40m</span>
-                    <span>-20m</span>
-                    <span>now</span>
-                  </div>
-                </section>
+                  <ResponsiveDisclosurePanel>
+                    <RequestsHistogram
+                      buckets={histogram}
+                      selected={selectedBuckets}
+                      onSelect={selectBuckets}
+                      bucketMs={bucketMs}
+                    />
+                    <div className="histogram-labels px-4 pb-3">
+                      <span>
+                        {histogramData?.from !== undefined ? new Date(histogramData.from).toLocaleString() : ''}
+                      </span>
+                      <span>{timeframe === 'custom' && to !== undefined ? new Date(to).toLocaleString() : 'now'}</span>
+                    </div>
+                  </ResponsiveDisclosurePanel>
+                </ResponsiveDisclosure>
               ) : null}
 
               <section className="panel !rounded-none !border-x-0 !border-t-0 !bg-surface-1 flex min-h-0 flex-1 flex-col">
                 <div className="panel-head bg-transparent px-4">
                   <span className="panel-title">Log</span>
-                  <span className="panel-sub">
-                    {displayed.length} rows{errCount > 0 ? ` · ${errCount} errors` : ''}
+                  <RequestsMatchCount
+                    filters={queryFilters}
+                    status={statusFilter}
+                    loadedCount={displayed.length}
+                    errorCount={errCount}
+                  />
+                  <span className="ml-auto font-mono text-[11px] text-fg-dim max-[600px]:hidden">
+                    ↑↓ navigate · ⏎ open · / search
                   </span>
-                  <span className="ml-auto font-mono text-[11px] text-fg-dim">↑↓ navigate · ⏎ open · / search</span>
                 </div>
-                {rows.length === 0 ? (
+                {isLoading ? (
                   <div className="empty-state">
-                    {hasFilters ? (
+                    <ShimmerText text="Loading requests…" />
+                  </div>
+                ) : rows.length === 0 && emptySetFilters.length > 0 ? (
+                  <div className="empty-state">
+                    no {emptySetFilters.map((f) => f.noun).join(' or ')} selected.{' '}
+                    <button
+                      type="button"
+                      className="cursor-pointer bg-transparent p-0 text-accent hover:underline"
+                      onClick={() =>
+                        updateSearch(
+                          Object.assign({}, ...emptySetFilters.map((f) => setFilterSearchPatch(f.dim, ALL_SET_FILTER))),
+                        )
+                      }
+                    >
+                      select all
+                    </button>
+                  </div>
+                ) : rows.length === 0 ? (
+                  <div className="empty-state">
+                    {hasFilters || allRows.length > 0 ? (
                       'no requests match filters'
                     ) : (
                       <>
                         no requests yet. call <code translate="no">/v1/*</code> to populate.
                       </>
                     )}
+                    {hasNextPage || (hasLocalFilters && allRows.length > 0) ? (
+                      <RequestsPaginationCard
+                        hasLocalFilters={hasLocalFilters}
+                        hasNextPage={!!hasNextPage}
+                        isFetching={isFetching}
+                        isFetchingNextPage={isFetchingNextPage}
+                        isFetchNextPageError={isFetchNextPageError}
+                        onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
+                      />
+                    ) : null}
                   </div>
                 ) : (
-                  <div className="dtable-virtual-wrap flex min-h-0 flex-1 max-h-none flex-col">
-                    <table className="dtable dtable-virtual">
-                      <RequestsVirtualColgroup widths={colWidths} />
-                      <thead>
-                        <tr>
-                          <RequestsSortHeader
-                            field="startedAt"
-                            current={sortKey}
-                            dir={sortDir}
-                            onToggle={toggleSort}
-                            className="mono"
-                          >
-                            t
-                          </RequestsSortHeader>
-                          <th className="mono">endpoint</th>
-                          {showApiKey ? <th>api key</th> : null}
-                          <th>model</th>
-                          <RequestsSortHeader field="statusCode" current={sortKey} dir={sortDir} onToggle={toggleSort}>
-                            status
-                          </RequestsSortHeader>
-                          {showTokIn ? (
+                  <section
+                    className="dtable-virtual-wrap min-w-0 max-h-none max-[768px]:overflow-x-auto"
+                    aria-label="Request log table"
+                    tabIndex={mobile ? 0 : undefined}
+                  >
+                    <div
+                      className="request-table-inner flex min-h-0 flex-1 flex-col"
+                      style={mobile ? { minWidth: MOBILE_TABLE_WIDTH } : undefined}
+                    >
+                      <table className="dtable dtable-virtual">
+                        <RequestsVirtualColgroup widths={colWidths} />
+                        <thead>
+                          <tr>
                             <RequestsSortHeader
-                              field="totalTokens"
+                              field="startedAt"
+                              current={sortKey}
+                              dir={sortDir}
+                              onToggle={toggleSort}
+                              className="mono"
+                            >
+                              t
+                            </RequestsSortHeader>
+                            <th className="mono">endpoint</th>
+                            {showApiKey ? <th>api key</th> : null}
+                            <th>model</th>
+                            <RequestsSortHeader
+                              field="statusCode"
+                              current={sortKey}
+                              dir={sortDir}
+                              onToggle={toggleSort}
+                            >
+                              status
+                            </RequestsSortHeader>
+                            {showTokIn ? (
+                              <RequestsSortHeader
+                                field="totalTokens"
+                                current={sortKey}
+                                dir={sortDir}
+                                onToggle={toggleSort}
+                                className="num"
+                              >
+                                tok-in
+                              </RequestsSortHeader>
+                            ) : null}
+                            {showTokOut ? <th className="num">tok-out</th> : null}
+                            {showCache ? <th className="num">cache</th> : null}
+                            {showCost ? <th className="num">cost</th> : null}
+                            <RequestsSortHeader
+                              field="durationMs"
                               current={sortKey}
                               dir={sortDir}
                               onToggle={toggleSort}
                               className="num"
                             >
-                              tok-in
+                              duration
                             </RequestsSortHeader>
-                          ) : null}
-                          {showTokOut ? <th className="num">tok-out</th> : null}
-                          {showCache ? <th className="num">cache</th> : null}
-                          {showCost ? <th className="num">cost</th> : null}
-                          <RequestsSortHeader
-                            field="durationMs"
-                            current={sortKey}
-                            dir={sortDir}
-                            onToggle={toggleSort}
-                            className="num"
-                          >
-                            duration
-                          </RequestsSortHeader>
-                        </tr>
-                      </thead>
-                    </table>
-                    <div ref={scrollRef} className="dtable-virtual-body">
-                      <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-                        {virtualizer.getVirtualItems().map((vRow) => {
-                          const r = rows[vRow.index]
-                          const keyLabel = requestKeyLabel(r)
-                          return (
-                            // biome-ignore lint/a11y/noStaticElementInteractions: virtual row wrapper, keyboard nav handled in page-level listeners
-                            <div
-                              key={r.id}
-                              tabIndex={-1}
-                              className={cn('vt-row clickable-row', vRow.index === selectedIdx && 'selected-row')}
-                              style={{
-                                position: 'absolute',
-                                top: 0,
-                                left: 0,
-                                width: '100%',
-                                height: REQUESTS_ROW_HEIGHT,
-                                transform: `translateY(${vRow.start}px)`,
-                              }}
-                              onClick={() => navigate({ to: '/requests/$id', params: { id: r.id } })}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') navigate({ to: '/requests/$id', params: { id: r.id } })
-                              }}
-                            >
-                              <table className="dtable dtable-virtual">
-                                <RequestsVirtualColgroup widths={colWidths} />
-                                <tbody>
-                                  <tr>
-                                    <td className="mono dim" style={{ whiteSpace: 'nowrap' }}>
-                                      <span className="block overflow-hidden text-ellipsis whitespace-nowrap">
-                                        {formatWhen(r.startedAt)}
-                                      </span>
-                                    </td>
-                                    <td className="mono" translate="no">
-                                      <span
-                                        className="block overflow-hidden text-ellipsis whitespace-nowrap"
-                                        title={r.endpoint}
-                                      >
-                                        {r.endpoint}
-                                      </span>
-                                    </td>
-                                    {showApiKey ? (
-                                      <td className="dim" translate="no">
+                          </tr>
+                        </thead>
+                      </table>
+                      <div ref={scrollRef} className="dtable-virtual-body">
+                        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+                          {virtualizer.getVirtualItems().map((vRow) => {
+                            const r = rows[vRow.index]
+                            const keyLabel = requestKeyLabel(r)
+                            return (
+                              // biome-ignore lint/a11y/noStaticElementInteractions: virtual row wrapper, keyboard nav handled in page-level listeners
+                              <div
+                                key={r.id}
+                                tabIndex={-1}
+                                className={cn(
+                                  'vt-row clickable-row',
+                                  vRow.index === selectedIdx && 'selected-row',
+                                  freshRowIds.has(r.id) && 't-row-fresh',
+                                )}
+                                style={{
+                                  position: 'absolute',
+                                  top: 0,
+                                  left: 0,
+                                  width: '100%',
+                                  height: REQUESTS_ROW_HEIGHT,
+                                  transform: `translateY(${vRow.start}px)`,
+                                }}
+                                onPointerEnter={(e) => {
+                                  if (e.pointerType !== 'touch') setHoveredRequestId(r.id)
+                                }}
+                                onPointerLeave={() => setHoveredRequestId(null)}
+                                onClick={() => openRequest(r.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') openRequest(r.id)
+                                }}
+                              >
+                                <table className="dtable dtable-virtual">
+                                  <RequestsVirtualColgroup widths={colWidths} />
+                                  <tbody>
+                                    <tr>
+                                      <td className="mono dim" style={{ whiteSpace: 'nowrap' }}>
+                                        <span className="block overflow-hidden text-ellipsis whitespace-nowrap">
+                                          {formatWhen(r.startedAt)}
+                                        </span>
+                                      </td>
+                                      <td className="mono" translate="no">
                                         <span
                                           className="block overflow-hidden text-ellipsis whitespace-nowrap"
-                                          title={keyLabel}
+                                          title={r.endpoint}
                                         >
-                                          {keyLabel}
+                                          {r.endpoint}
                                         </span>
                                       </td>
-                                    ) : null}
-                                    <td className="dim" translate="no">
-                                      <div className="flex min-w-0 items-center gap-2">
-                                        <span
-                                          className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-                                          title={r.model ?? '—'}
-                                        >
-                                          {r.model ?? '—'}
-                                        </span>
-                                        {r.routingActionType ? (
+                                      {showApiKey ? (
+                                        <td className="dim" translate="no">
                                           <span
-                                            className="shrink-0 border border-info/30 bg-info/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-info max-[1400px]:hidden"
-                                            title={`${r.routingRuleName ?? 'routing rule'} · ${r.routingActionType}${r.routingRoutedModel ? ` · ${r.routingRoutedModel}` : ''}`}
+                                            className="block overflow-hidden text-ellipsis whitespace-nowrap"
+                                            title={keyLabel}
                                           >
-                                            {r.routingActionType === 'rewrite_model'
-                                              ? 'rewrite'
-                                              : r.routingActionType === 'continue' || r.routingActionType === 'noop'
-                                                ? 'continue'
-                                                : 'reject'}
+                                            {keyLabel}
                                           </span>
-                                        ) : null}
-                                      </div>
-                                    </td>
-                                    <td>
-                                      <StatusCell code={r.statusCode} streamed={r.streamed} />
-                                    </td>
-                                    {showTokIn ? <td className="num dim">{r.promptTokens ?? '—'}</td> : null}
-                                    {showTokOut ? <td className="num">{r.completionTokens ?? '—'}</td> : null}
-                                    {showCache ? (
-                                      <td className="num dim">
-                                        {'cacheReadTokens' in r ? (r.cacheReadTokens?.toLocaleString() ?? '—') : '—'}
+                                        </td>
+                                      ) : null}
+                                      <td className="dim" translate="no">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                          <span
+                                            className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
+                                            title={r.model ?? '—'}
+                                          >
+                                            {r.model ?? '—'}
+                                          </span>
+                                          {r.routingActionType ? (
+                                            <span
+                                              className="shrink-0 border border-info/30 bg-info/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-info max-[1400px]:hidden"
+                                              title={`${r.routingRuleName ?? 'routing rule'} · ${r.routingActionType}${r.routingRoutedModel ? ` · ${r.routingRoutedModel}` : ''}`}
+                                            >
+                                              {r.routingActionType === 'rewrite_model'
+                                                ? 'rewrite'
+                                                : r.routingActionType === 'continue' || r.routingActionType === 'noop'
+                                                  ? 'continue'
+                                                  : 'reject'}
+                                            </span>
+                                          ) : null}
+                                        </div>
                                       </td>
-                                    ) : null}
-                                    {showCost ? (
-                                      <td className="num">
-                                        {'costUsd' in r && r.costUsd != null ? formatCostUsd(r.costUsd) : '—'}
+                                      <td>
+                                        <StatusCell code={r.statusCode} streamed={r.streamed} />
                                       </td>
-                                    ) : null}
-                                    <td>
-                                      <DurationBar ms={r.durationMs} maxMs={maxDuration} isErr={r.statusCode >= 400} />
-                                    </td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
-                          )
-                        })}
-                      </div>
-                      {isFetchingNextPage ? (
-                        <div className="empty-state" style={{ paddingBlock: 8 }}>
-                          loading more…
+                                      {showTokIn ? <td className="num dim">{r.promptTokens ?? '—'}</td> : null}
+                                      {showTokOut ? <td className="num">{r.completionTokens ?? '—'}</td> : null}
+                                      {showCache ? (
+                                        <td className="num dim">
+                                          {'cacheReadTokens' in r ? (r.cacheReadTokens?.toLocaleString() ?? '—') : '—'}
+                                        </td>
+                                      ) : null}
+                                      {showCost ? (
+                                        <td className="num">
+                                          {'costUsd' in r && r.costUsd != null ? formatCostUsd(r.costUsd) : '—'}
+                                        </td>
+                                      ) : null}
+                                      <td>
+                                        <DurationBar
+                                          ms={r.durationMs}
+                                          maxMs={maxDuration}
+                                          isErr={r.statusCode >= 400}
+                                        />
+                                      </td>
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+                            )
+                          })}
                         </div>
-                      ) : null}
+                        {hasLocalFilters || (hasNextPage && isFetchNextPageError) ? (
+                          <RequestsPaginationCard
+                            hasLocalFilters={hasLocalFilters}
+                            hasNextPage={!!hasNextPage}
+                            isFetching={isFetching}
+                            isFetchingNextPage={isFetchingNextPage}
+                            isFetchNextPageError={isFetchNextPageError}
+                            onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
+                          />
+                        ) : isFetchingNextPage ? (
+                          <div className="empty-state" style={{ paddingBlock: 8 }} role="status">
+                            <ShimmerText text="Loading older requests…" />
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
+                  </section>
                 )}
               </section>
             </div>
@@ -727,83 +848,6 @@ export function RequestsPage() {
   )
 }
 
-function isMcpRelayRequest(row: { requestClass: string }): boolean {
-  return row.requestClass === 'mcp_relay'
-}
+const NO_VALUES: readonly string[] = []
 
-type RequestFilterRow = {
-  statusCode: number
-  model: string | null
-  keyName: string | null
-  routingAuthMode: string | null
-  routingActionType: string | null
-  clientName: string | null
-  clientHost: string | null
-  endUserId: string | null
-  sessionId: string | null
-  endpoint: string
-  method: string
-}
-
-function applyRequestFilters<T extends RequestFilterRow>(
-  rows: T[],
-  filters: {
-    statusFilter: StatusFilter
-    modelFilter: string
-    keyFilter: string
-    routingFilter: RoutingFilter
-    clientFilter: string
-    hostFilter: string
-    endUserFilter: string
-    sessionFilter: string
-    search: string
-  },
-) {
-  let out = rows
-  const client = filters.clientFilter.toLowerCase()
-  const endUser = filters.endUserFilter.toLowerCase()
-  const session = filters.sessionFilter.toLowerCase()
-  const query = filters.search.toLowerCase()
-
-  if (filters.statusFilter === 'ok') out = out.filter((r) => r.statusCode >= 200 && r.statusCode < 400)
-  else if (filters.statusFilter === 'err') out = out.filter((r) => r.statusCode >= 400)
-
-  if (filters.modelFilter !== 'all') out = out.filter((r) => r.model === filters.modelFilter)
-
-  if (filters.keyFilter !== 'all') {
-    out = out.filter((r) => requestMatchesKeyFilter(r, filters.keyFilter))
-  }
-
-  if (filters.routingFilter === 'routed') out = out.filter((r) => r.routingActionType != null)
-  else if (filters.routingFilter === 'unrouted') out = out.filter((r) => r.routingActionType == null)
-
-  if (client) {
-    out = out.filter((r) => (r.clientName ?? '').toLowerCase().includes(client))
-  }
-  if (filters.hostFilter !== 'all') {
-    if (filters.hostFilter === '__none__') out = out.filter((r) => r.clientHost == null)
-    else out = out.filter((r) => r.clientHost === filters.hostFilter)
-  }
-  if (endUser) {
-    out = out.filter((r) => (r.endUserId ?? '').toLowerCase().includes(endUser))
-  }
-  if (session) {
-    out = out.filter((r) => (r.sessionId ?? '').toLowerCase().includes(session))
-  }
-
-  if (query) {
-    out = out.filter(
-      (r) =>
-        r.endpoint.toLowerCase().includes(query) ||
-        r.method.toLowerCase().includes(query) ||
-        (r.model?.toLowerCase().includes(query) ?? false) ||
-        (r.clientName?.toLowerCase().includes(query) ?? false) ||
-        (r.clientHost?.toLowerCase().includes(query) ?? false) ||
-        (r.endUserId?.toLowerCase().includes(query) ?? false) ||
-        (r.sessionId?.toLowerCase().includes(query) ?? false) ||
-        String(r.statusCode).includes(query),
-    )
-  }
-
-  return out
-}
+const NO_RANGES: RequestInterval[] = []

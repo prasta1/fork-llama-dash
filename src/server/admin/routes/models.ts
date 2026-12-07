@@ -8,8 +8,10 @@ import {
   getModelKeyBreakdown,
   getModelRequestStats,
   getModelRequests,
+  getPeerHosts,
 } from '../model-detail.ts'
-import { getModelTimeline } from '../model-events.ts'
+import { getModelSpecs } from '../../model-specs.ts'
+import { getModelActivity, getModelTimeline } from '../model-events.ts'
 import { formatSseEvent, publishAdminEvent, subscribeAdminEvents } from '../events.ts'
 import { clamp, error, json, type Route } from './types.ts'
 
@@ -24,7 +26,8 @@ export const modelRoutes: Route[] = [
       ])
       const runningById = new Map(running.map((r) => [r.model, r]))
       const configContextLengths = getConfigContextLengths()
-      const rows = models.map((m) => buildApiModel(m, runningById.get(m.id), configContextLengths))
+      const peerHosts = getPeerHosts()
+      const rows = models.map((m) => buildApiModel(m, runningById.get(m.id), configContextLengths, peerHosts))
       return json(200, { models: rows })
     },
   },
@@ -42,17 +45,17 @@ export const modelRoutes: Route[] = [
       if (!modelData) return error(404, `Model ${id} not found`)
 
       const runInfo = runningRes.find((r) => r.model === id)
-      const model = buildApiModel(modelData, runInfo, configContextLengths)
+      const model = buildApiModel(modelData, runInfo, configContextLengths, getPeerHosts())
 
-      const [events, stats, requests, keyBreakdown] = await Promise.all([
-        getModelEvents(id),
-        getModelRequestStats(id),
-        getModelRequests(id, 20),
-        getModelKeyBreakdown(id),
-      ])
+      const events = getModelEvents(id)
+      const stats = getModelRequestStats(id)
+      const requests = getModelRequests(id, 20)
+      const keyBreakdown = getModelKeyBreakdown(id)
       const configSnippet = extractModelConfig(id)
 
-      return json(200, { model, events, stats, requests, configSnippet, keyBreakdown })
+      const specs = getModelSpecs(id)
+
+      return json(200, { model, events, stats, requests, configSnippet, keyBreakdown, specs })
     },
   },
   {
@@ -89,6 +92,36 @@ export const modelRoutes: Route[] = [
   },
   {
     method: 'GET',
+    pattern: /^\/api\/models\/([^/]+)\/reasoning-effort$/,
+    handler: async (_request, match) => {
+      if (!inferenceBackend.reasoningEffortLevels) return json(200, { levels: null })
+      const id = decodeURIComponent(match[1])
+      const running = (await inferenceBackend.listRunning?.()) ?? []
+      // Asking a stopped model would load it, so its levels stay unknown until it runs.
+      if (!running.some((model) => model.model === id && model.state === 'ready')) {
+        return json(200, { levels: null })
+      }
+      try {
+        return json(200, { levels: await inferenceBackend.reasoningEffortLevels(id) })
+      } catch {
+        return json(200, { levels: null })
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/models\/(pause|resume)$/,
+    handler: async (_request, match) => {
+      const pausing = match[1] === 'pause'
+      const action = pausing ? inferenceBackend.pauseInference : inferenceBackend.resumeInference
+      if (!action) return error(501, 'Inference backend does not support pausing inference')
+      const paused = await action()
+      if (pausing) publishAdminEvent('model.changed', { action: 'unload_all' })
+      return json(200, { paused })
+    },
+  },
+  {
+    method: 'GET',
     pattern: /^\/api\/gpu$/,
     handler: async () => json(200, getGpuSnapshot()),
   },
@@ -99,6 +132,15 @@ export const modelRoutes: Route[] = [
       const url = new URL(request.url)
       const windowMs = clamp(parseInt(url.searchParams.get('window') ?? '1800000', 10), 60_000, 86_400_000)
       return json(200, { events: getModelTimeline(windowMs) })
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/model-activity$/,
+    handler: async (request) => {
+      const url = new URL(request.url)
+      const windowMs = clamp(parseInt(url.searchParams.get('window') ?? '3600000', 10) || 3_600_000, 60_000, 86_400_000)
+      return json(200, getModelActivity(windowMs))
     },
   },
   {
@@ -125,14 +167,7 @@ export const modelRoutes: Route[] = [
       request.signal.addEventListener('abort', () => {
         unsubscribe?.()
       })
-      return new Response(body, {
-        status: 200,
-        headers: {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-          connection: 'keep-alive',
-        },
-      })
+      return sseResponse(body)
     },
   },
   {
@@ -158,17 +193,21 @@ export const modelRoutes: Route[] = [
       request.signal.addEventListener('abort', () => {
         upstreamReader.cancel().catch(() => {})
       })
-      return new Response(body, {
-        status: 200,
-        headers: {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-          connection: 'keep-alive',
-        },
-      })
+      return sseResponse(body)
     },
   },
 ]
+
+function sseResponse(body: ReadableStream<Uint8Array>): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    },
+  })
+}
 
 async function pumpUpstreamEvents(
   reader: ReadableStreamDefaultReader<Uint8Array>,

@@ -3,7 +3,7 @@ import type { RoutingDecision } from '../admin/routing-rules.ts'
 import { getRequestLimits } from '../admin/settings.ts'
 import type { ApiKey } from '../db/schema.ts'
 import type { CredentialBinding } from '../../lib/schemas/routing-rule.ts'
-import { getPromptTokenEstimateParts, estimateTokensFromJson } from './tokens.ts'
+import { estimatePromptTokens } from './tokens.ts'
 
 export type TransformContext = {
   keyRow: ApiKey | null
@@ -38,31 +38,21 @@ type TransformErr = {
 }
 export type TransformResult = TransformOk | TransformErr
 
-export function applyTransforms(parsedBody: Record<string, unknown> | null, ctx: TransformContext): TransformResult {
-  if (!parsedBody) {
-    return {
-      ok: true,
-      body: parsedBody,
-      mutated: false,
-      routing: routingOutcomeFromDecision(ctx.routingDecision, null),
-    }
-  }
-
+export function applyTransforms(parsedBody: Record<string, unknown>, ctx: TransformContext): TransformResult {
   let mutated = false
 
-  const routingDecision = ctx.routingDecision
   const routing = routingOutcomeFromDecision(
-    routingDecision,
+    ctx.routingDecision,
     typeof parsedBody.model === 'string' ? parsedBody.model : null,
   )
 
-  if (routingDecision.action?.type === 'reject') {
+  if (ctx.routingDecision.action?.type === 'reject') {
     return {
       ok: false,
       status: 422,
       body: {
         error: {
-          message: routingDecision.action.reason,
+          message: ctx.routingDecision.action.reason,
           type: 'routing_rule_rejected',
         },
       },
@@ -70,8 +60,8 @@ export function applyTransforms(parsedBody: Record<string, unknown> | null, ctx:
     }
   }
 
-  if (routingDecision.action?.type === 'rewrite_model') {
-    parsedBody.model = routingDecision.action.model
+  if (ctx.routingDecision.action?.type === 'rewrite_model') {
+    parsedBody.model = ctx.routingDecision.action.model
     mutated = true
   }
 
@@ -81,7 +71,6 @@ export function applyTransforms(parsedBody: Record<string, unknown> | null, ctx:
   const allowErr = checkModelAllowed(ctx.keyRow, parsedBody, routing)
   if (allowErr) return allowErr
 
-  // Alias resolution
   if (typeof parsedBody.model === 'string') {
     const resolved = resolveAlias(parsedBody.model)
     if (resolved !== parsedBody.model) {
@@ -90,7 +79,6 @@ export function applyTransforms(parsedBody: Record<string, unknown> | null, ctx:
     }
   }
 
-  // System prompt injection
   if (ctx.keyRow?.systemPrompt) {
     if (ctx.endpoint === '/v1/chat/completions' && Array.isArray(parsedBody.messages)) {
       parsedBody.messages = [{ role: 'system', content: ctx.keyRow.systemPrompt }, ...parsedBody.messages]
@@ -101,7 +89,7 @@ export function applyTransforms(parsedBody: Record<string, unknown> | null, ctx:
     }
   }
 
-  // Request size limits (checks run after system prompt injection)
+  // Runs after system prompt injection so injected text counts toward limits.
   const limitsErr = checkRequestLimits(parsedBody, routing)
   if (limitsErr) return limitsErr
 
@@ -154,7 +142,6 @@ function injectAnthropicSystem(existing: unknown, injected: string): unknown {
 
 function checkRequestLimits(body: Record<string, unknown>, routing: RoutingOutcome): TransformErr | null {
   const limits = getRequestLimits()
-  if (!limits.maxMessages && !limits.maxEstimatedTokens) return null
 
   if (limits.maxMessages && Array.isArray(body.messages)) {
     if (body.messages.length > limits.maxMessages) {
@@ -174,11 +161,9 @@ function checkRequestLimits(body: Record<string, unknown>, routing: RoutingOutco
 
   if (limits.maxEstimatedTokens) {
     // Count everything the model sees on input: OpenAI `messages`, Anthropic
-    // top-level `system` and `tools`. Size limits were previously bypassable
-    // with a giant system prompt or tool definition.
-    const parts = getPromptTokenEstimateParts(body)
-    if (parts.length > 0) {
-      const estimated = estimateTokensFromJson(parts)
+    // top-level `system` and `tools`.
+    const estimated = estimatePromptTokens(body)
+    if (estimated != null) {
       if (estimated > limits.maxEstimatedTokens) {
         return {
           ok: false,

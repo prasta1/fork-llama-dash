@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { SamplingDefaultsSchema } from './playground'
 import { ApiRequestSchema } from './request'
 
 export const ApiModelCapabilitiesSchema = v.object({
@@ -23,12 +24,14 @@ export const ApiModelSchema = v.object({
   name: v.string(),
   kind: v.union([v.literal('local'), v.literal('peer'), v.literal('selector')]),
   peerId: v.nullable(v.string()),
+  peerHost: v.nullable(v.string()),
   selector: v.nullable(ApiModelSelectorSchema),
   contextLength: v.nullable(v.number()),
   state: v.string(),
   running: v.boolean(),
   ttl: v.nullable(v.number()),
   capabilities: ApiModelCapabilitiesSchema,
+  samplingDefaults: v.optional(SamplingDefaultsSchema),
 })
 
 export type ApiModel = v.InferOutput<typeof ApiModelSchema>
@@ -49,6 +52,34 @@ export const ModelsResponseSchema = v.object({
 export const ModelTimelineResponseSchema = v.object({
   events: v.array(ApiModelEventSchema),
 })
+
+export const ModelActivityTickSchema = v.object({
+  bucket: v.number(),
+  count: v.number(),
+  errors: v.number(),
+})
+
+export type ApiModelActivityTick = v.InferOutput<typeof ModelActivityTickSchema>
+
+export const ModelActivityEntrySchema = v.object({
+  model: v.string(),
+  total: v.number(),
+  errors: v.number(),
+  lastAt: v.nullable(v.number()),
+  ticks: v.array(ModelActivityTickSchema),
+})
+
+export type ApiModelActivityEntry = v.InferOutput<typeof ModelActivityEntrySchema>
+
+export const ModelActivityResponseSchema = v.object({
+  windowMs: v.number(),
+  bucketMs: v.number(),
+  /** Window start in epoch ms; bucket `n` covers `[since + n·bucketMs, since + (n+1)·bucketMs)`. */
+  since: v.number(),
+  models: v.array(ModelActivityEntrySchema),
+})
+
+export type ApiModelActivity = v.InferOutput<typeof ModelActivityResponseSchema>
 
 export const ModelStatsSchema = v.object({
   totalRequests: v.number(),
@@ -76,6 +107,15 @@ export const ModelKeyBreakdownSchema = v.object({
 
 export type ApiModelKeyBreakdown = v.InferOutput<typeof ModelKeyBreakdownSchema>
 
+/** Weights file details read from the model server while it was last loaded. */
+export const ModelSpecsSchema = v.object({
+  sizeBytes: v.nullable(v.number()),
+  paramCount: v.nullable(v.number()),
+  quantization: v.nullable(v.string()),
+})
+
+export type ApiModelSpecs = v.InferOutput<typeof ModelSpecsSchema>
+
 export const ModelDetailResponseSchema = v.object({
   model: ApiModelSchema,
   events: v.array(ApiModelEventSchema),
@@ -86,6 +126,10 @@ export const ModelDetailResponseSchema = v.object({
   }),
   configSnippet: v.nullable(v.string()),
   keyBreakdown: v.array(ModelKeyBreakdownSchema),
+  specs: v.nullable(ModelSpecsSchema),
 })
 
 export type ApiModelDetail = v.InferOutput<typeof ModelDetailResponseSchema>
+
+/** Levels the model's chat template accepts. Null until the model is running. */
+export const ModelReasoningEffortSchema = v.object({ levels: v.nullable(v.array(v.string())) })

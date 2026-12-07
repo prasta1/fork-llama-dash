@@ -1,34 +1,4 @@
-export type ChatMessage = {
-  id: string
-  role: 'system' | 'user' | 'assistant'
-  content: string
-  reasoningContent?: string
-  reasoningTimeMs?: number
-  metrics?: MessageMetrics
-}
-
-export type MessageMetrics = {
-  ttftMs?: number
-  totalMs?: number
-  tokIn?: number
-  tokOut?: number
-  tokPerSec?: number
-}
-
-export type SamplingParams = {
-  temperature: number
-  topP: number
-  topK: number
-  maxTokens: number
-  frequencyPenalty: number
-  presencePenalty: number
-  stopSequences: Array<string>
-  seed: number | null
-  n: number
-  stream: boolean
-  responseFormat: 'text' | 'json'
-  logprobs: boolean
-}
+import type { SamplingParams } from './schemas/playground'
 
 export type StreamEvent =
   | { kind: 'request-sent'; body: Record<string, unknown>; url: string; at: number }
@@ -72,16 +42,24 @@ function buildBody(opts: StreamRequestOptions): Record<string, unknown> {
     temperature: s.temperature,
     top_p: s.topP,
     top_k: s.topK,
-    max_tokens: s.maxTokens,
     frequency_penalty: s.frequencyPenalty,
     presence_penalty: s.presencePenalty,
     n: s.n,
   }
   if (opts.includeTimings) body.timings_per_token = true
+  if (s.minP != null) body.min_p = s.minP
+  if (s.maxTokens != null) body.max_tokens = s.maxTokens
   if (s.stopSequences.length > 0) body.stop = s.stopSequences
   if (s.seed != null) body.seed = s.seed
   if (s.responseFormat === 'json') body.response_format = { type: 'json_object' }
   if (s.logprobs) body.logprobs = true
+  if (s.reasoningMode === 'off') {
+    body.chat_template_kwargs = { enable_thinking: false }
+    body.reasoning_effort = 'off'
+  } else {
+    if (s.reasoningMode === 'on') body.chat_template_kwargs = { enable_thinking: true }
+    if (s.reasoningEffort) body.reasoning_effort = s.reasoningEffort
+  }
   return body
 }
 

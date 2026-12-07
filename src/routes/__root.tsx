@@ -1,6 +1,6 @@
 import { TanStackDevtools } from '@tanstack/react-devtools'
 import { HotkeysProvider } from '@tanstack/react-hotkeys'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtoolsPanel } from '@tanstack/react-query-devtools'
 import { createRootRoute, HeadContent, Outlet, redirect, Scripts, useMatches } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
@@ -9,7 +9,11 @@ import { Toaster } from 'sonner'
 import { Sidebar } from '../components/Sidebar'
 import { TooltipProvider } from '../components/Tooltip'
 import { TopBar } from '../components/TopBar'
+import { NavigationOutlet } from '../components/NavigationOutlet'
+import { cn } from '../lib/cn'
+import { createQueryClient } from '../lib/query-client'
 import { getShellContext } from '../lib/auth-functions'
+import { readShellContext, rememberShellContext } from '../lib/shell-context-cache'
 import { writeClientCookie } from '../lib/cookies'
 import { isTypingTarget } from '../lib/is-typing-target'
 import { LEADER_TIMEOUT_MS, useLeaderPendingTracker } from '../lib/nav-leader'
@@ -18,30 +22,19 @@ import { THEME_INIT_SCRIPT } from '../lib/theme-init-script'
 import { useAdminEvents } from '../lib/use-admin-events'
 import { MobileMenuContext } from '../lib/use-mobile-menu'
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
-  },
-})
-
 /**
  * Module-level, not inline: HotkeysProvider memoises `defaultOptions` on
  * identity, so a fresh object each render would rebuild the context value.
- * Setting the sequence timeout here avoids repeating it on all twelve nav
- * bindings.
+ * Setting the sequence timeout here avoids repeating it on every nav binding.
  */
-const HOTKEY_DEFAULTS = { hotkeySequence: { timeout: LEADER_TIMEOUT_MS } }
+const HOTKEY_DEFAULTS = { hotkey: { timeout: LEADER_TIMEOUT_MS } }
 
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
-    const shell = await getShellContext().catch(() => null)
+    const shell = (location.pathname !== '/login' && readShellContext()) || (await getShellContext())
+    rememberShellContext(shell)
     if (location.pathname !== '/login' && !shell?.session) {
       throw redirect({
         to: '/login',
@@ -66,9 +59,14 @@ export const Route = createRootRoute({
 })
 
 function RootDocument() {
+  const [queryClient] = useState(createQueryClient)
   const matches = useMatches()
   const rootContext = matches[0]?.context as RootShellContext | undefined
   const theme = rootContext?.theme
+
+  useEffect(() => {
+    if (rootContext) rememberShellContext(rootContext)
+  }, [rootContext])
 
   return (
     <html
@@ -116,29 +114,19 @@ function RootDocument() {
 }
 
 function AppShell() {
-  const [open, setOpen] = useState(false)
-  const toggle = useCallback(() => setOpen((v) => !v), [])
-  const close = useCallback(() => setOpen(false), [])
   const matches = useMatches()
   const leaf = matches[matches.length - 1]?.pathname ?? '/'
   const rootContext = matches[0]?.context as RootShellContext | undefined
 
   if (leaf === '/login') return <Outlet />
 
-  return <AuthenticatedShell open={open} toggle={toggle} close={close} rootContext={rootContext} />
+  return <AuthenticatedShell rootContext={rootContext} />
 }
 
-function AuthenticatedShell({
-  open,
-  toggle,
-  close,
-  rootContext,
-}: {
-  open: boolean
-  toggle: () => void
-  close: () => void
-  rootContext: RootShellContext | undefined
-}) {
+function AuthenticatedShell({ rootContext }: { rootContext: RootShellContext | undefined }) {
+  const [open, setOpen] = useState(false)
+  const toggle = useCallback(() => setOpen((v) => !v), [])
+  const close = useCallback(() => setOpen(false), [])
   useAdminEvents()
   useLeaderPendingTracker()
   const [collapsed, setCollapsed] = useState(rootContext?.sidebarCollapsed ?? false)
@@ -161,10 +149,10 @@ function AuthenticatedShell({
 
   return (
     <MobileMenuContext value={{ open, toggle, close }}>
-      <div className={`app-shell${collapsed ? ' app-shell-collapsed' : ''}`}>
+      <div className={cn('app-shell', collapsed && 'app-shell-collapsed')}>
         <button
           type="button"
-          className={`sidebar-backdrop${open ? ' sidebar-backdrop-visible' : ''}`}
+          className={cn('sidebar-backdrop', open && 'sidebar-backdrop-visible')}
           aria-label="Close menu"
           onClick={close}
           tabIndex={-1}
@@ -178,7 +166,7 @@ function AuthenticatedShell({
         />
         <div className="main-col">
           <TopBar />
-          <Outlet />
+          <NavigationOutlet />
         </div>
       </div>
     </MobileMenuContext>

@@ -3,11 +3,12 @@
   &nbsp;llama-dash
 </h1>
 
-<img alt="Dark - Dashboard" src="./.github/assets/dashboard.png" />
+llama-dash is a dashboard and API gateway for your self-hosted [llama-swap](https://github.com/mostlygeek/llama-swap) + llama.cpp stack. Manage models, inspect requests, and control client access from one place.
 
-llama-dash turns a self-hosted local inference box into an observable, policy-controlled AI gateway: one UI for model state, request history, API keys, routing rules, proxy metrics, and client setup. The implemented inference backend is currently [llama-swap](https://github.com/mostlygeek/llama-swap) over llama.cpp.
+<img alt="Dark - Dashboard" src="./.github/assets/dashboard_001.png" />
 
-It is the single public entrypoint for OpenAI-compatible and Anthropic-compatible clients. llama-dash owns proxy policy, logging, auth, routing, and backend normalization, your selected inference backend owns local model processes and inference when traffic is routed to local models.
+[Quick start](#quick-start-docker-compose) · [Manual setup](#manual-setup) · [Client setup](#client-setup) · [Documentation](https://llama-dash.dev/docs)
+
 
 ```text
 OpenAI SDK / Claude Code / Continue / Open WebUI
@@ -21,23 +22,23 @@ OpenAI SDK / Claude Code / Continue / Open WebUI
   llama.cpp models · peers      OpenAI · Anthropic
 ```
 
-## ✨ What it does
+## What it does
 
-- **Watch the box** — live request, token, model, upstream, CPU/GPU, update status, and static inference-host inventory in one dashboard.
-- **Manage models** — load/unload models, inspect per-model stats, capabilities, and llama-swap selector routing, view residency history, and edit llama-swap config with validation.
-- **Proxy clients** — expose OpenAI/Anthropic-compatible `/v1/*` endpoints, native llama.cpp `POST /infill`, and llama-swap's `/audiocpp/*` passthrough for local models, peers, direct upstreams, Claude Code, Continue, Open WebUI, and more.
-- **Track requests** — searchable request history with filters, histograms, detail views, attribution metadata, token counts, and cost estimates.
-- **Control access** — dashboard login, hashed API keys, per-key RPM/TPM limits, explicit allow-all or restricted model access, unavailable-model cleanup, MCP relay allow-lists, and per-key usage breakdowns.
-- **Enforce policy** — routing rules for model rewrites, rejects, passthrough auth, direct HTTPS upstreams, encrypted credentials, system prompts, and global request size limits.
-- **Compress agent context** — optional, policy-scoped Headroom sidecar compression for large OpenAI and Anthropic message histories, with fail-open forwarding.
-- **Test models** — playgrounds for chat, image, speech, and transcription, including article-to-speech extraction.
-- **Export ops data** — raw log streams, retention controls, request auditing, and low-cardinality Prometheus metrics at `/metrics`.
-- **Move fast** — `g`-leader keyboard navigation (`g d` dashboard, `g r` requests, `g l` logs, …), `j`/`k`/`Enter` through the request list, and `H`/`L` between request details.
+- Monitor traffic, token usage, cost estimates, and CPU/GPU health.
+- Inspect request history with filters (all-selected-by-default multi-selects, so "every key except this one" is one click), sorting, shareable time ranges, payloads, and timing details. Usage rollups outlive raw request logs.
+- Load and unload models, inspect capabilities and history, pause inference (llama-swap v268+), and edit validated configuration.
+- Control access with dashboard login, API keys, rate limits, model permissions, and MCP relay allow-lists.
+- Route requests to local models, peers, or direct upstreams. Rewrite model names, reject requests, inject credentials or system prompts, and limit request sizes.
+- Test chat, image, speech, transcription, and realtime voice models in the playground.
+  Chat reads sampling defaults from each local model's `cmd` in the llama-swap YAML when `INFERENCE_CONFIG_FILE` is set. Use the sampling reset button to restore those defaults. The Reasoning dropdown lets you follow the model's default, turn thinking off, or turn it on with the default or a supported effort level.
+
+
+
 
 <table>
   <tr>
     <td align="center" valign="top">
-      <sub><strong>Dashboard</strong><br />Live traffic, tokens, model residency, upstream and GPU health</sub>
+      <sub><strong>Dashboard</strong><br />Live traffic, tokens, model residency with per-request ticks, upstream and GPU health</sub>
     </td>
     <td align="center" valign="top">
       <sub><strong>Playground</strong><br />Chat against local endpoints with request/response inspection</sub>
@@ -51,7 +52,7 @@ OpenAI SDK / Claude Code / Continue / Open WebUI
   </tr>
   <tr>
     <td valign="top">
-      <img alt="Dark - Dashboard" src="./.github/assets/dashboard.png" />
+      <img alt="Dark - Dashboard" src="./.github/assets/dashboard_001.png" />
     </td>
     <td valign="top">
       <img alt="Dark - Playground" src="./.github/assets/playground-chat.png" />
@@ -65,10 +66,10 @@ OpenAI SDK / Claude Code / Continue / Open WebUI
   </tr>
   <tr>
     <td align="center" valign="top">
-      <sub><strong>Model detail</strong><br />Load history, stats, recent requests, and config context</sub>
+      <sub><strong>Model detail</strong><br />Load history, stats, recent requests, weights size, and config context</sub>
     </td>
     <td align="center" valign="top">
-      <sub><strong>Speech playground</strong><br />Read any article and audio testing</sub>
+      <sub><strong>Session History</strong><br />View detailed session history</sub>
     </td>
     <td align="center" valign="top">
       <sub><strong>Policies</strong><br />Aliases, routing rules, passthrough auth, and request limits</sub>
@@ -82,7 +83,7 @@ OpenAI SDK / Claude Code / Continue / Open WebUI
       <img alt="Dark - Model Details" src="./.github/assets/model-details.png" />
     </td>
     <td valign="top">
-      <img alt="Dark - Speech" src="./.github/assets/playground-speech_2.png" />
+      <img alt="Dark - Session History" src="./.github/assets/session_history.png" />
     </td>
     <td valign="top">
       <img alt="Dark - Policies" src="./.github/assets/policies_2.png" />
@@ -94,11 +95,11 @@ OpenAI SDK / Claude Code / Continue / Open WebUI
 </table>
 
 
-## ⚡ Quick start (Docker Compose)
+## Quick start (Docker Compose)
 
-Choose the compose file that matches your GPU vendor. Both setups pull the published `ghcr.io/ndom91/llama-dash:latest` image, use `./config/config.yaml` for llama-swap config, mount `./models/` for model files, and expose llama-dash on `http://localhost:3000`.
+The bundled stack runs llama-dash and llama-swap, with the dashboard and client API at `http://localhost:3000`. Choose AMD/Vulkan or NVIDIA/CUDA below. Both use the published `ghcr.io/ndom91/llama-dash:latest` image.
 
-Clone the repository for its Compose files and example configuration, then create the local environment and llama-swap config:
+### 1. Copy the configuration
 
 ```bash
 git clone https://github.com/ndom91/llama-dash.git
@@ -107,45 +108,58 @@ cp .env.example .env
 cp config/config.example.yaml config/config.yaml
 ```
 
-Set `BETTER_AUTH_SECRET` in `.env` to the output of `openssl rand -base64 33`. The compose files load `.env` via `env_file` and won't start without it. `CREDENTIAL_ENCRYPTION_KEY` is only needed if you later store upstream provider credentials.
+### 2. Set the secret and model
 
-Place a GGUF model in `./models/`, then set the matching path and model ID in `config/config.yaml`. The supplied example expects `./models/llama-3.gguf` and declares it as `llama3`.
+- Set `BETTER_AUTH_SECRET` in `.env` to the output of `openssl rand -base64 33`. Compose loads `.env` and won't start without this secret.
+- Place a GGUF model in `./models/` and update its path and model ID in `config/config.yaml`. The example expects `./models/llama-3.gguf` with the ID `llama3`.
+- If you plan to store upstream provider credentials, also set `CREDENTIAL_ENCRYPTION_KEY` in `.env`.
 
-### AMD / ROCm
+The example enables `logTimeFormat: rfc3339nano` so the Logs viewer can read original wall-clock timestamps from llama-swap's own messages, including replayed history. Existing configs can add this top-level option. This setting does not timestamp raw model output such as llama.cpp's process-uptime logs. Without an embedded timestamp, each source's initial batch shows `—` and subsequent live batches show browser receipt time, identified in the timestamp tooltip. Since llama-swap does not mark the history boundary, a source with no history also leaves its first live batch untimed. Reconnecting reloads history and resets this tracking.
+
+### 3. Start the stack
+
+#### AMD / Vulkan
 
 ```bash
 docker compose -f docker-compose.amd.yaml pull
 docker compose -f docker-compose.amd.yaml up -d
 ```
 
-`docker-compose.amd.yaml` runs `ghcr.io/mostlygeek/llama-swap:rocm`, passes through `/dev/kfd` and `/dev/dri`, and also mounts `/dev/dri` into llama-dash so AMD GPU stats work in the dashboard. The config directory is mounted into both services so llama-dash can atomically save `config.yaml` and llama-swap can reload it through `-watch-config`.
+Uses llama-swap's `unified-vulkan` image. The stack passes `/dev/dri` to both services for inference and dashboard GPU stats.
 
-### NVIDIA / CUDA
+#### NVIDIA / CUDA
+
+Requires the NVIDIA Container Toolkit on the host.
 
 ```bash
 docker compose -f docker-compose.nvidia.yaml pull
 docker compose -f docker-compose.nvidia.yaml up -d
 ```
 
-`docker-compose.nvidia.yaml` runs `ghcr.io/mostlygeek/llama-swap:cuda` and requests `gpus: all` for the llama-swap service. This requires the NVIDIA Container Toolkit on the host. The config directory is mounted into both services so llama-dash can atomically save `config.yaml` and llama-swap can reload it through `-watch-config`.
+Uses llama-swap's `unified-cuda13` image with `gpus: all`. It supports Turing (RTX 20xx, GTX 16xx) and newer GPUs. For Pascal cards such as the GTX 10xx or P40, change the llama-swap image to `ghcr.io/mostlygeek/llama-swap:unified-cuda`.
 
-Set `LLAMA_DASH_IMAGE_TAG` to a release tag to pin llama-dash to a specific version. Contributors can build locally instead by adding `-f docker-compose.build.yaml` and `--build` to either command, for example:
+### 4. Open the dashboard
+
+Open `http://localhost:3000`, create the first dashboard user, then load your model from **Models**. llama-dash runs database migrations automatically at startup.
+
+<details>
+<summary>Image versions, local builds, and config reloads</summary>
+
+Set `LLAMA_DASH_IMAGE_TAG` in `.env` to a [published image tag](https://github.com/ndom91/llama-dash/pkgs/container/llama-dash), such as a commit SHA tag, to pin a specific build.
+
+To build locally, add `-f docker-compose.build.yaml` and `--build` to either vendor's `up` command:
 
 ```bash
 docker compose -f docker-compose.amd.yaml -f docker-compose.build.yaml up -d --build
 ```
 
-Open `http://localhost:3000`, create the first dashboard user, then load your configured model from **Models**. llama-dash runs database migrations automatically when it starts.
+Both setups use llama-swap's [unified containers](https://github.com/mostlygeek/llama-swap#unified-container-recommended) and share the `./config/` directory between services. This lets llama-dash save `config.yaml` atomically and llama-swap reload it with `-watch-config`. Model files are mounted from `./models/`.
 
-## 🏗️ Manual setup
+</details>
 
-### Requirements
+## Manual setup
 
-- Node 24+
-- pnpm
-- A reachable [llama-swap](https://github.com/mostlygeek/llama-swap) instance
-
-### Install
+For an existing llama-swap instance, install **Node 26+** and **pnpm**, then run these commands from the repository:
 
 ```bash
 cp .env.example .env   # edit INFERENCE_BASE_URL to point at your instance
@@ -154,28 +168,18 @@ pnpm db:migrate        # creates data/dash.db
 pnpm dev               # http://localhost:5173
 ```
 
-For optional bare-metal Headroom context compression, see the [Headroom setup guide](./docs/2026_09_07_headroom_bare_metal_setup.md).
+See the [environment variables reference](https://llama-dash.dev/docs/reference/environment-variables) for all variables, defaults, and deployment notes.
 
-## 🏔️ Environment
+## Client setup
 
-Copy `.env.example` to `.env` and fill in the values.
+The **Connect** page has connection examples per request type (text, image, speech, transcribe, realtime, embeddings). Each type card lists the models that support it, based on llama-swap capability metadata. Pick a client (curl, Python, TypeScript, Claude Code, opencode, Home Assistant) and a model, and the snippet fills in your base URL and key. The selection lives in the URL, so links are shareable.
 
-See the [environment variables reference](https://llama-dash.dev/docs/reference/environment-variables)
-for the complete list of variables, defaults, and deployment notes.
+See the [Claude Code & Anthropic passthrough guide](https://llama-dash.dev/docs/clients/claude-code) for proxy setup.
 
-## ✴️ Claude Code / Anthropic passthrough
-
-Route any Anthropic SDK, including Claude Code, through llama-dash for logging,
-filtering, per-request inspection, and Anthropic subscription passthrough.
-
-See the [Claude Code & Anthropic passthrough guide](https://llama-dash.dev/docs/clients/claude-code)
-for client setup, routing rules, subscription OAuth, and provider-key flows. For
-remote MCP servers, see the [MCP relays guide](https://llama-dash.dev/docs/clients/mcp-relays).
-
-## 🤖 Acknowledgements
+## Acknowledgements
 
 This project was developed with significant assistance from LLMs. Architecture decisions, implementation, and documentation were all shaped through human-AI collaboration.
 
-## 📝 License
+## License
 
 MIT

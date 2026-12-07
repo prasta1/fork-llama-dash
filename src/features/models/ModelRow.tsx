@@ -6,6 +6,7 @@ import { Tooltip } from '../../components/Tooltip'
 import type { ApiModel } from '../../lib/api'
 import { clickableRowFocusClass, clickableRowProps } from '../../lib/clickable-row-props'
 import { cn } from '../../lib/cn'
+import { TextSwap } from '../../components/TextSwap'
 import { formatCapabilityLabel, getModelCapabilityBadges } from './modelUtils'
 
 type Props = {
@@ -26,18 +27,21 @@ export function ModelRow({ model, loading, unloading, onLoad, onUnload }: Props)
         ? ('warn' as const)
         : stateTone(model.state, model.running)
   const capabilityBadges = getModelCapabilityBadges(model)
+  const pending = loading || unloading
+  const actionDescription = loading ? 'Loading' : unloading ? 'Unloading' : model.running ? 'Unload' : 'Load'
+  const ActionIcon = unloading || (!loading && model.running) ? Power : Play
 
   return (
     <tr
       className={cn('clickable-row h-10 last:border-b last:border-border', clickableRowFocusClass)}
       {...clickableRowProps(() => navigate({ to: '/models/$id', params: { id: model.id } }))}
     >
-      <td>
+      <td className="model-row-dot">
         <StatusDot tone={tone} live={loading || model.running} />
       </td>
-      <td>
+      <td className="model-row-id">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="mono" translate="no">
+          <span className="mono max-md:break-all" translate="no">
             {model.id}
           </span>
           <Tooltip label="Copy model slug" side="top">
@@ -46,7 +50,7 @@ export function ModelRow({ model, loading, unloading, onLoad, onUnload }: Props)
             </span>
           </Tooltip>
           {capabilityBadges.length > 0 ? (
-            <span className="contents">
+            <span className="contents max-[768px]:hidden">
               <span className="sr-only">Capabilities: </span>
               {capabilityBadges.map((capability) => (
                 <span
@@ -60,64 +64,44 @@ export function ModelRow({ model, loading, unloading, onLoad, onUnload }: Props)
           ) : null}
         </div>
       </td>
-      <td>{model.name}</td>
+      <td className={cn('model-row-name', model.name === model.id && 'max-[768px]:hidden')}>{model.name}</td>
       <td className="hide-mobile">
         <span className="mono" style={{ fontSize: 11, color: 'var(--fg-dim)' }}>
           {model.kind}
         </span>
       </td>
-      <td className="hide-mobile">
+      <td className="hide-mobile model-row-state">
         <span className={`state-label state-label-${tone}`}>
           {loading ? 'loading' : unloading ? 'stopping' : model.kind === 'peer' ? 'peer' : model.state}
         </span>
       </td>
-      <td className="num hide-mobile">
+      <td className="num hide-mobile model-row-action">
         {model.kind === 'local' ? (
-          loading ? (
-            <Tooltip label={`Loading ${model.id}`} side="left">
-              <button type="button" className="btn btn-xs" disabled>
-                <Play className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                loading…
-              </button>
-            </Tooltip>
-          ) : unloading ? (
-            <Tooltip label={`Unloading ${model.id}`} side="left">
-              <button type="button" className="btn btn-xs" disabled>
-                <Power className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                unloading…
-              </button>
-            </Tooltip>
-          ) : model.running ? (
-            <Tooltip label={`Unload ${model.id}`} side="left">
-              <button
-                type="button"
-                className="btn btn-xs"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onUnload()
-                }}
-              >
-                <Power className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                unload
-              </button>
-            </Tooltip>
-          ) : (
-            <Tooltip label={`Load ${model.id}`} side="left">
-              <button
-                type="button"
-                className="btn btn-xs"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onLoad()
-                }}
-              >
-                <Play className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                load
-              </button>
-            </Tooltip>
-          )
+          <Tooltip label={`${actionDescription} ${model.id}`} side="left">
+            <button
+              type="button"
+              className="btn btn-xs"
+              disabled={pending}
+              aria-label={`${actionDescription} ${model.id}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (model.running) onUnload()
+                else onLoad()
+              }}
+            >
+              <ActionIcon className="size-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+              {/* The button's aria-label names the action, so the visible label stays hidden. */}
+              <span aria-hidden="true">
+                <TextSwap
+                  on={pending}
+                  idle={model.running ? 'unload' : 'load'}
+                  active={unloading ? 'unloading…' : 'loading…'}
+                />
+              </span>
+            </button>
+          </Tooltip>
         ) : (
-          <span className="mono dim" style={{ fontSize: 11 }}>
+          <span className="mono dim max-[768px]:hidden" style={{ fontSize: 11 }}>
             —
           </span>
         )}

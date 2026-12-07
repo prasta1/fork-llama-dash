@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { PageHeader } from '../../components/PageHeader'
 import { RouteError } from '../../components/RouteError'
 import { cn } from '../../lib/cn'
+import { formatDuration } from '../../lib/format'
 import { useFleet } from '../../lib/queries'
-import { formatDuration } from '../models/modelUtils'
 
 type PerformanceRow = {
   hostId: string
@@ -179,6 +179,7 @@ export function FleetPerformancePage() {
                       return (
                         <th
                           key={col.key}
+                          aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                           className={cn('mono', col.num && 'num', col.hideMobile && 'hide-mobile')}
                           style={col.key === 'host' ? { minWidth: 120 } : undefined}
                         >
@@ -189,7 +190,6 @@ export function FleetPerformancePage() {
                               'inline-flex items-center gap-1 font-mono uppercase tracking-[0.12em] transition-colors',
                               active ? 'text-fg' : 'text-fg-dim hover:text-fg',
                             )}
-                            aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                           >
                             {col.label}
                             {active ? (

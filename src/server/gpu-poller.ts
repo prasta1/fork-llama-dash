@@ -2,8 +2,6 @@ import { execFile } from 'node:child_process'
 import { platform } from 'node:os'
 import type { GpuInfo, GpuSnapshot } from '../lib/schemas/gpu'
 
-export type { GpuInfo, GpuSnapshot }
-
 import { publishAdminEvent } from './admin/events.ts'
 import { pollCpuUtilizationPercent } from './cpu-poller.ts'
 
@@ -298,28 +296,20 @@ async function detectDriver(): Promise<Driver | null> {
   try {
     await run('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader'])
     return 'nvidia'
-  } catch {
-    // not nvidia
-  }
+  } catch {}
   try {
     await run('amdgpu_top', ['-J', '-n', '1'])
     return 'amd-top'
-  } catch {
-    // amdgpu_top not available
-  }
+  } catch {}
   try {
     await run('rocm-smi', ['--showproductname', '--csv'])
     return 'amd'
-  } catch {
-    // not amd
-  }
+  } catch {}
   if (platform() === 'darwin') {
     try {
       await run('system_profiler', ['SPDisplaysDataType', '-json'])
       return 'apple'
-    } catch {
-      // no system_profiler
-    }
+    } catch {}
   }
   return null
 }
@@ -332,8 +322,9 @@ async function poll() {
     return
   }
 
+  let gpus: Array<GpuInfo> = []
+  let available = true
   try {
-    let gpus: Array<GpuInfo>
     switch (detectedDriver) {
       case 'nvidia':
         gpus = await pollNvidia()
@@ -348,24 +339,17 @@ async function poll() {
         gpus = await pollApple()
         break
     }
-    cached = {
-      available: true,
-      cpuUtilizationPercent,
-      driver: schemaDriver(detectedDriver),
-      gpus,
-      polledAt: Date.now(),
-    }
-    publishGpuUpdateIfChanged(cached)
   } catch {
-    cached = {
-      available: false,
-      cpuUtilizationPercent,
-      driver: schemaDriver(detectedDriver),
-      gpus: [],
-      polledAt: Date.now(),
-    }
-    publishGpuUpdateIfChanged(cached)
+    available = false
   }
+  cached = {
+    available,
+    cpuUtilizationPercent,
+    driver: schemaDriver(detectedDriver),
+    gpus,
+    polledAt: Date.now(),
+  }
+  publishGpuUpdateIfChanged(cached)
 }
 
 function publishGpuUpdateIfChanged(snapshot: GpuSnapshot) {

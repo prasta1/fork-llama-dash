@@ -73,3 +73,49 @@ export const VersionResponseSchema = v.object({
   commit: v.string(),
   build_date: v.string(),
 })
+
+export const PerformanceSysStatSchema = v.object({
+  timestamp: v.string(),
+  cpu_util_per_core: v.array(v.number()),
+  mem_total_mb: v.number(),
+  mem_used_mb: v.number(),
+  mem_free_mb: v.number(),
+  swap_total_mb: v.number(),
+  swap_used_mb: v.number(),
+  load_avg_1: v.number(),
+  load_avg_5: v.number(),
+  load_avg_15: v.number(),
+})
+
+export type PerformanceSysStat = v.InferOutput<typeof PerformanceSysStatSchema>
+
+export const PerformanceResponseSchema = v.object({
+  enabled: v.boolean(),
+  sys_stats: v.optional(v.nullable(v.array(PerformanceSysStatSchema))),
+})
+
+// Subset of llama-server's /props. reasoning_effort_levels arrived in b12017.
+/** llama-server's own `/v1/models`. `meta` describes the loaded GGUF; peers and older builds may omit it. */
+export const LlamaServerModelsSchema = v.object({
+  data: v.array(
+    v.object({
+      meta: v.optional(
+        v.nullable(
+          v.object({
+            size: v.optional(v.number()),
+            n_params: v.optional(v.number()),
+            ftype: v.optional(v.string()),
+          }),
+        ),
+      ),
+    }),
+  ),
+})
+
+export const LlamaServerPropsSchema = v.object({
+  chat_template_caps: v.optional(
+    v.object({
+      reasoning_effort_levels: v.optional(v.array(v.string())),
+    }),
+  ),
+})

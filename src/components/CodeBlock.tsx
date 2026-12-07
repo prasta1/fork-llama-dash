@@ -5,8 +5,9 @@ import python from 'highlight.js/lib/languages/python'
 import typescript from 'highlight.js/lib/languages/typescript'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { Check, Copy, FileCode2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { cn } from '../lib/cn'
+import { useCopyToClipboard } from '../lib/use-copy-to-clipboard'
 import { Tooltip } from './Tooltip'
 
 hljs.registerLanguage('bash', bash)
@@ -21,11 +22,16 @@ type Props = {
   title?: string
   filename?: string
   lang?: string
+  /**
+   * Right-aligned header content. Switches the header to a filename tab plus
+   * an always-visible, labelled copy button.
+   */
+  meta?: ReactNode
   className?: string
 }
 
-export function CodeBlock({ text, title, filename, lang, className }: Props) {
-  const [copied, setCopied] = useState(false)
+export function CodeBlock({ text, title, filename, lang, meta, className }: Props) {
+  const { copied, copy: copyText } = useCopyToClipboard(1500)
   const highlighted = useMemo(() => {
     if (!lang) return null
     try {
@@ -36,24 +42,29 @@ export function CodeBlock({ text, title, filename, lang, className }: Props) {
   }, [text, lang])
 
   const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      },
-      () => {},
-    )
+    void copyText(text)
   }
 
   const heading = title ?? filename
 
   return (
     <section className={cn('group relative overflow-hidden rounded border border-border bg-surface-0', className)}>
-      {heading ? (
+      {meta ? (
+        <div className="flex items-stretch border-b border-border bg-surface-3 font-mono text-xs text-fg-muted">
+          <span className="-mb-px flex items-center gap-1.5 border-r border-border bg-surface-2 px-4 py-2 text-fg">
+            {filename ? <FileCode2 size={13} strokeWidth={2} className="shrink-0 text-fg-dim" /> : null}
+            {heading}
+          </span>
+          <div className="ml-auto flex min-w-0 items-center gap-2.5 px-3">
+            {meta}
+            <CodeBlockCopyButton copied={copied} onClick={copy} labelled />
+          </div>
+        </div>
+      ) : heading ? (
         <div className="flex items-center gap-1.5 border-b border-border bg-surface-3 px-4 py-2 font-mono text-xs text-fg-muted">
           {filename ? <FileCode2 size={13} strokeWidth={2} className="shrink-0 text-fg-dim" /> : null}
           <span>{heading}</span>
-          <CopyButton
+          <CodeBlockCopyButton
             className="ml-auto opacity-0 transition-opacity group-hover:opacity-100"
             copied={copied}
             onClick={copy}
@@ -73,7 +84,7 @@ export function CodeBlock({ text, title, filename, lang, className }: Props) {
         )}
       </pre>
       {heading ? null : (
-        <CopyButton
+        <CodeBlockCopyButton
           className="absolute right-2.5 top-2.5 border bg-surface-3 opacity-0 transition-opacity group-hover:opacity-100"
           copied={copied}
           onClick={copy}
@@ -83,18 +94,29 @@ export function CodeBlock({ text, title, filename, lang, className }: Props) {
   )
 }
 
-function CopyButton({ copied, className, onClick }: { copied: boolean; className?: string; onClick: () => void }) {
+function CodeBlockCopyButton({
+  copied,
+  className,
+  labelled = false,
+  onClick,
+}: {
+  copied: boolean
+  className?: string
+  labelled?: boolean
+  onClick: () => void
+}) {
   return (
     <Tooltip label={copied ? 'Copied' : 'Copy to clipboard'} side="left">
       <button
         type="button"
         className={cn(
-          'cursor-pointer rounded border-border p-1 text-fg-muted transition-[background-color,color,transform,opacity] duration-120 active:scale-[0.97] hover:bg-surface-4 hover:text-fg focus-visible:outline-none focus-visible:shadow-focus',
+          'inline-flex cursor-pointer items-center gap-1 rounded border-border p-1 text-fg-muted transition-[background-color,color,transform,opacity] duration-120 active:scale-[0.97] hover:bg-surface-4 hover:text-fg focus-visible:outline-none focus-visible:shadow-focus',
           className,
         )}
         onClick={onClick}
       >
         {copied ? <Check size={13} strokeWidth={2} className="text-ok" /> : <Copy size={13} strokeWidth={2} />}
+        {labelled ? <span>{copied ? 'copied' : 'copy'}</span> : null}
       </button>
     </Tooltip>
   )

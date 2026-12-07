@@ -1,17 +1,25 @@
 import { createLlamaSwapClient } from '../../llama-swap/client.ts'
 import type { OpenAiModel, RunningModel } from '../../llama-swap/client.ts'
+import type { PerformanceSysStat } from '../../llama-swap/schemas.ts'
+import { watchLlamaSwapPauseState } from '../../llama-swap/pause-watcher.ts'
+import { inferencePaused, onInferencePausedChange, setInferencePaused } from '../pause-state.ts'
 import type {
   BackendModel,
   BackendModelCapabilities,
   BackendRunningModel,
+  HostPerformanceSample,
   InferenceBackend,
   InferenceBackendInfo,
 } from '../backend.ts'
 import {
+  extractCtxSize,
   getLlamaSwapConfigContextLengths,
   getLlamaSwapModelConfigSnippet,
   getLlamaSwapModelLogNames,
+  getLlamaSwapPeerHosts,
+  getLlamaSwapSamplingDefaults,
 } from '../llama-swap-config.ts'
+import { errorMessage } from '../../error-message.ts'
 
 function pickLlamaSwapModelContextLength(model: OpenAiModel): number | null {
   return (
@@ -44,12 +52,6 @@ function pickLlamaSwapModelCapabilities(model: OpenAiModel): BackendModelCapabil
   }
 }
 
-function extractCtxSize(value: unknown): number | null {
-  if (typeof value !== 'string') return null
-  const match = value.match(/--ctx-size(?:\s+|=)(\d+)/)
-  return match ? Number(match[1]) : null
-}
-
 function mapLlamaSwapModel(model: OpenAiModel): BackendModel {
   const llamaSwapMeta = model.meta?.llamaswap
   const isSelector = llamaSwapMeta?.type === 'selector'
@@ -76,8 +78,22 @@ function mapLlamaSwapRunningModel(model: RunningModel): BackendRunningModel {
   return {
     model: model.model,
     state: model.state,
-    ttl: model.ttl ?? null,
+    ttl: model.ttl,
     contextLength: extractCtxSize(model.cmd),
+  }
+}
+
+const MIB = 1024 * 1024
+
+function mapLlamaSwapPerformanceSample(stat: PerformanceSysStat): HostPerformanceSample {
+  return {
+    timestamp: Date.parse(stat.timestamp),
+    cpuPerCore: stat.cpu_util_per_core,
+    memTotalBytes: stat.mem_total_mb * MIB,
+    memUsedBytes: stat.mem_used_mb * MIB,
+    swapTotalBytes: stat.swap_total_mb * MIB,
+    swapUsedBytes: stat.swap_used_mb * MIB,
+    loadAvg: [stat.load_avg_1, stat.load_avg_5, stat.load_avg_15],
   }
 }
 
@@ -95,15 +111,17 @@ function getLlamaSwapInfo(baseUrl: string): InferenceBackendInfo {
       logs: true,
       config: true,
       metrics: true,
+      pause: true,
     },
   }
 }
 
-export function createLlamaSwapBackend(baseUrl: string): InferenceBackend {
-  const client = createLlamaSwapClient(baseUrl)
+export function createLlamaSwapBackend(baseUrlOrGetter: string | (() => string)): InferenceBackend {
+  const baseUrl = () => (typeof baseUrlOrGetter === 'function' ? baseUrlOrGetter() : baseUrlOrGetter)
+  const client = createLlamaSwapClient(baseUrlOrGetter)
   return {
     get info() {
-      return getLlamaSwapInfo(baseUrl)
+      return getLlamaSwapInfo(baseUrl())
     },
     async ping() {
       const t0 = performance.now()
@@ -123,29 +141,41 @@ export function createLlamaSwapBackend(baseUrl: string): InferenceBackend {
       } catch (err) {
         return {
           reachable: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorMessage(err),
         }
       }
     },
     defaultProxyUpstream(pathname, search) {
-      return `${baseUrl}${pathname}${search}`
+      return `${baseUrl()}${pathname}${search}`
     },
     // llama-swap v259 split log traffic from dashboard events. Request the two
     // streams rendered by llama-dash's Logs page; the upstream sends backlog
     // followed by live SSE logData envelopes.
-    eventStreamUrl: `${baseUrl}/api/events/logs?stream=proxy&stream=upstream`,
+    get eventStreamUrl() {
+      return `${baseUrl()}/api/events/logs?stream=proxy&stream=upstream`
+    },
     async listModels() {
       const models = await client.listModels()
-      return models.data.map(mapLlamaSwapModel)
+      const defaults = getLlamaSwapSamplingDefaults()
+      return models.data.map((model) => {
+        const mapped = mapLlamaSwapModel(model)
+        if (mapped.kind === 'local') mapped.samplingDefaults = defaults.get(mapped.id)
+        return mapped
+      })
     },
     async listRunning() {
       const { running } = await client.listRunning()
       return running.map(mapLlamaSwapRunningModel)
     },
     hardware: () => client.hardware(),
+    async hostPerformance(afterMs) {
+      const res = await client.performance(afterMs == null ? undefined : new Date(afterMs).toISOString())
+      return (res.sys_stats ?? []).map(mapLlamaSwapPerformanceSample)
+    },
     modelLogNames: getLlamaSwapModelLogNames,
     modelConfigSnippet: getLlamaSwapModelConfigSnippet,
     modelContextLengthHints: getLlamaSwapConfigContextLengths,
+    peerHostHints: getLlamaSwapPeerHosts,
     async loadModel(id) {
       await client.loadModel(id)
     },
@@ -154,6 +184,26 @@ export function createLlamaSwapBackend(baseUrl: string): InferenceBackend {
     },
     async unloadAll() {
       await client.unloadAll()
+    },
+    async pauseInference() {
+      return setInferencePaused((await client.pause()).paused)
+    },
+    async resumeInference() {
+      return setInferencePaused((await client.resume()).paused)
+    },
+    inferencePaused,
+    async reasoningEffortLevels(id) {
+      const props = await client.props(id)
+      return props.chat_template_caps?.reasoning_effort_levels ?? []
+    },
+    async modelSpecs(id) {
+      const meta = (await client.upstreamModels(id)).data[0]?.meta
+      if (!meta) return null
+      return { sizeBytes: meta.size ?? null, paramCount: meta.n_params ?? null, quantization: meta.ftype ?? null }
+    },
+    watchPauseState(onChange) {
+      onInferencePausedChange(onChange)
+      watchLlamaSwapPauseState(setInferencePaused)
     },
   }
 }

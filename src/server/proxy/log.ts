@@ -1,11 +1,11 @@
 import { ulid } from 'ulidx'
 import { getApiKeyName } from '../admin/api-keys.ts'
 import { publishAdminEvent } from '../admin/events.ts'
-import { getPrivacySettings } from '../admin/settings.ts'
 import { toRequestRow } from '../admin/requests.ts'
-import { getBodyLogLimits } from '../admin/settings.ts'
-import { db, schema } from '../db/index.ts'
+import { getBodyLogLimits, getPrivacySettings } from '../admin/settings.ts'
+import { db, schema, sqliteDb } from '../db/index.ts'
 import { computeCostUsd } from '../pricing.ts'
+import { appendLoggedRequest, getPrunedBefore } from '../usage-rollup.ts'
 import { storeRecentBodies } from './recent-bodies.ts'
 
 const MAX_LOG_QUEUE_SIZE = 1_000
@@ -15,8 +15,9 @@ let queue: RequestLogInput[] = []
 let flushScheduled = false
 let droppedLogs = 0
 
-function truncateBody(body: string | null, maxBytes: number): string | null {
+function truncateBody(body: string | null, maxBytes: number | null): string | null {
   if (body == null) return null
+  if (maxBytes == null) return body
   if (maxBytes <= 0) return null
   const fullBytes = Buffer.byteLength(body, 'utf8')
   if (fullBytes <= maxBytes) return body
@@ -52,6 +53,10 @@ export type RequestLogInput = {
   responseHeaders: string | null
   responseBody: string | null
   streamCloseMs: number | null
+  prefillMs?: number | null
+  decodeMs?: number | null
+  firstOutputMs?: number | null
+  outputSpanMs?: number | null
   keyId: string | null
   clientHost: string | null
   clientName: string | null
@@ -69,12 +74,6 @@ export type RequestLogInput = {
   routingRoutedModel: string | null
   routingRejectReason: string | null
   credentialInjectionJson?: string | null
-  compressionPolicyId?: string | null
-  compressionPolicyName?: string | null
-  compressionStatus?: string | null
-  compressionInputTokens?: number | null
-  compressionOutputTokens?: number | null
-  compressionElapsedMs?: number | null
 }
 
 export function writeRequestLog(row: RequestLogInput) {
@@ -122,62 +121,66 @@ export function writeRequestLogNow(row: RequestLogInput) {
   const privacy = getPrivacySettings()
   const isSuccessfulMcpRelay = row.requestClass === 'mcp_relay' && row.statusCode < 400 && row.error == null
   const persistBodies = !isSuccessfulMcpRelay || privacy.mcpRelayPersistSuccessBodies
-  // Keep full bodies in-memory for recent-debug access; DB keeps truncated.
-  if (persistBodies && maxBytes > 0)
+  // The recent cache can provide full bodies when a storage limit is configured.
+  if (persistBodies && maxBytes != null && maxBytes > 0)
     storeRecentBodies(id, { requestBody: row.requestBody, responseBody: row.responseBody })
   const requestBody = persistBodies ? truncateBody(row.requestBody, maxBytes) : null
   const responseBody = persistBodies ? truncateBody(row.responseBody, maxBytes) : null
   const requestHeaders = persistBodies ? row.requestHeaders : null
   const responseHeaders = persistBodies ? row.responseHeaders : null
   const costUsd = computeCostUsd(row.model, row)
-  db.insert(schema.requests)
-    .values({
-      id,
-      startedAt: new Date(row.startedAt),
-      durationMs: row.durationMs,
-      requestClass: row.requestClass,
-      method: row.method,
-      endpoint: row.endpoint,
-      model: row.model,
-      statusCode: row.statusCode,
-      promptTokens: row.promptTokens,
-      completionTokens: row.completionTokens,
-      totalTokens: row.totalTokens,
-      cacheCreationTokens: row.cacheCreationTokens,
-      cacheReadTokens: row.cacheReadTokens,
-      costUsd,
-      streamed: row.streamed,
-      error: row.error,
-      requestHeaders,
-      requestBody,
-      responseHeaders,
-      responseBody,
-      streamCloseMs: row.streamCloseMs,
-      keyId: row.keyId,
-      clientHost: row.clientHost,
-      clientName: row.clientName,
-      endUserId: row.endUserId,
-      sessionId: row.sessionId,
-      routingRuleId: row.routingRuleId,
-      routingRuleName: row.routingRuleName,
-      routingActionType: row.routingActionType,
-      routingAuthMode: row.routingAuthMode,
-      routingPreserveAuthorization: row.routingPreserveAuthorization,
-      routingTargetType: row.routingTargetType,
-      routingTargetBaseUrl: row.routingTargetBaseUrl,
-      routingTargetCredentialId: row.routingTargetCredentialId,
-      routingRequestedModel: row.routingRequestedModel,
-      routingRoutedModel: row.routingRoutedModel,
-      routingRejectReason: row.routingRejectReason,
-      credentialInjectionJson: row.credentialInjectionJson ?? null,
-      compressionPolicyId: row.compressionPolicyId ?? null,
-      compressionPolicyName: row.compressionPolicyName ?? null,
-      compressionStatus: row.compressionStatus ?? null,
-      compressionInputTokens: row.compressionInputTokens ?? null,
-      compressionOutputTokens: row.compressionOutputTokens ?? null,
-      compressionElapsedMs: row.compressionElapsedMs ?? null,
-    })
-    .run()
+  sqliteDb.transaction(() => {
+    db.insert(schema.requests)
+      .values({
+        id,
+        startedAt: new Date(row.startedAt),
+        durationMs: row.durationMs,
+        requestClass: row.requestClass,
+        method: row.method,
+        endpoint: row.endpoint,
+        model: row.model,
+        statusCode: row.statusCode,
+        promptTokens: row.promptTokens,
+        completionTokens: row.completionTokens,
+        totalTokens: row.totalTokens,
+        cacheCreationTokens: row.cacheCreationTokens,
+        cacheReadTokens: row.cacheReadTokens,
+        costUsd,
+        streamed: row.streamed,
+        error: row.error,
+        requestHeaders,
+        requestBody,
+        responseHeaders,
+        responseBody,
+        streamCloseMs: row.streamCloseMs,
+        prefillMs: row.prefillMs ?? null,
+        decodeMs: row.decodeMs ?? null,
+        firstOutputMs: row.firstOutputMs ?? null,
+        outputSpanMs: row.outputSpanMs ?? null,
+        keyId: row.keyId,
+        clientHost: row.clientHost,
+        clientName: row.clientName,
+        endUserId: row.endUserId,
+        sessionId: row.sessionId,
+        routingRuleId: row.routingRuleId,
+        routingRuleName: row.routingRuleName,
+        routingActionType: row.routingActionType,
+        routingAuthMode: row.routingAuthMode,
+        routingPreserveAuthorization: row.routingPreserveAuthorization,
+        routingTargetType: row.routingTargetType,
+        routingTargetBaseUrl: row.routingTargetBaseUrl,
+        routingTargetCredentialId: row.routingTargetCredentialId,
+        routingRequestedModel: row.routingRequestedModel,
+        routingRoutedModel: row.routingRoutedModel,
+        routingRejectReason: row.routingRejectReason,
+        credentialInjectionJson: row.credentialInjectionJson ?? null,
+      })
+      .run()
+    if (row.requestClass === 'inference') {
+      const prunedBefore = getPrunedBefore(sqliteDb, Date.now(), privacy.requestLogRetentionDays)
+      appendLoggedRequest(sqliteDb, id, row.startedAt, prunedBefore)
+    }
+  })()
   publishAdminEvent('request.completed', {
     request: toRequestRow(
       {

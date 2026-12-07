@@ -1,4 +1,4 @@
-import { normalizeAttributionHeaderName, type AttributionSettings } from '../../lib/schemas/attribution'
+import { type AttributionSettings, normalizeAttributionHeaderName } from '../../lib/schemas/attribution'
 
 export type RequestAttribution = {
   clientName: string | null
@@ -14,7 +14,7 @@ function normalizeHeaderValue(value: string | null): string | null {
 function inferClientNameFromUserAgent(headers: Headers): string | null {
   const userAgent = headers.get('user-agent')?.toLowerCase() ?? ''
   if (!userAgent) return null
-  if (userAgent.includes('claude-code')) return 'claude-code'
+  if (userAgent.includes('claude-code') || userAgent.startsWith('claude-cli/')) return 'claude-code'
   if (userAgent.includes('opencode')) return 'opencode'
   if (userAgent.includes('open-webui') || userAgent.includes('openwebui')) return 'open-webui'
   if (
@@ -45,6 +45,9 @@ export function extractAttribution(headers: Headers, settings: AttributionSettin
   return {
     clientName: explicitClientName ?? inferClientNameFromUserAgent(headers),
     endUserId: normalizeHeaderValue(getSafe(settings.endUserIdHeader)),
-    sessionId: normalizeHeaderValue(getSafe(settings.sessionIdHeader)),
+    sessionId:
+      normalizeHeaderValue(getSafe(settings.sessionIdHeader)) ??
+      normalizeHeaderValue(headers.get('x-claude-code-session-id')) ??
+      normalizeHeaderValue(headers.get('session-id')),
   }
 }

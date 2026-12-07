@@ -1,11 +1,12 @@
+import { ShimmerText } from '../../components/ShimmerText'
 import { Check, Save } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { CodeBlock } from '../../components/CodeBlock'
 import { PageHeader } from '../../components/PageHeader'
 import { Tabs } from '../../components/Tabs'
+import { TextSwap } from '../../components/TextSwap'
 import { useAttributionSettings, useUpdateAttributionSettings } from '../../lib/queries'
 
-type HighlightLanguage = 'bash' | 'json' | 'jsonc' | 'python' | 'yaml'
 type ExampleTab = (typeof EXAMPLE_TABS)[number]['id']
 
 export function AttributionPage() {
@@ -58,7 +59,7 @@ export function AttributionPage() {
                   }
                 >
                   <Save size={14} strokeWidth={2} />
-                  {update.isPending ? 'Saving…' : 'Save'}
+                  <TextSwap on={update.isPending} idle="Save" active="Saving…" />
                 </button>
               </div>
             ) : null
@@ -66,7 +67,9 @@ export function AttributionPage() {
         />
 
         {isLoading ? (
-          <div className="empty-state px-6 max-md:px-3">loading attribution settings…</div>
+          <div className="empty-state px-6 max-md:px-3">
+            <ShimmerText text="loading attribution settings…" />
+          </div>
         ) : (
           <div className="flex flex-col gap-0">
             <section className="panel !rounded-none !border-x-0 !bg-surface-1">
@@ -139,11 +142,7 @@ export function AttributionPage() {
                   ariaLabel="Attribution setup examples"
                 />
                 <div className="px-6 py-4 max-md:px-3">
-                  <ExampleCard
-                    title={activeExample.title}
-                    code={activeExample.code}
-                    language={activeExample.language}
-                  />
+                  <CodeBlock text={activeExample.code} title={activeExample.title} lang={activeExample.language} />
                 </div>
               </div>
             </section>
@@ -283,8 +282,4 @@ function HeaderConvention({ name, description }: { name: string; description: st
       <div className="mt-2 text-fg-dim">{description}</div>
     </div>
   )
-}
-
-function ExampleCard({ title, code, language }: { title: string; code: string; language: HighlightLanguage }) {
-  return <CodeBlock text={code} title={title} lang={language} />
 }

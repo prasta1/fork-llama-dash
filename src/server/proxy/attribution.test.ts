@@ -108,4 +108,36 @@ describe('extractAttribution', () => {
       sessionId: null,
     })
   })
+
+  it('recognizes Claude CLI without attributing generic Anthropic clients to Claude Code', () => {
+    const settings = { clientNameHeader: null, endUserIdHeader: null, sessionIdHeader: null }
+    expect(
+      extractAttribution(new Headers({ 'user-agent': 'claude-cli/2.1.311 (external, cli)' }), settings).clientName,
+    ).toBe('claude-code')
+    expect(extractAttribution(new Headers({ 'user-agent': 'CLAUDE-CLI/2.1.311' }), settings).clientName).toBe(
+      'claude-code',
+    )
+    expect(
+      extractAttribution(new Headers({ 'user-agent': 'anthropic-typescript/0.128.0' }), settings).clientName,
+    ).toBeNull()
+    expect(extractAttribution(new Headers({ 'user-agent': 'not-claude-cli/1.0' }), settings).clientName).toBeNull()
+    expect(
+      extractAttribution(new Headers({ 'user-agent': 'claude-cli/2.1.311', 'x-client-name': 'wrapper' }), {
+        ...settings,
+        clientNameHeader: 'x-client-name',
+      }).clientName,
+    ).toBe('wrapper')
+  })
+})
+
+it('captures Claude Code and Codex session headers, preferring the configured mapping', () => {
+  const settings = { clientNameHeader: null, endUserIdHeader: null, sessionIdHeader: null }
+  expect(extractAttribution(new Headers({ 'x-claude-code-session-id': 'claude' }), settings).sessionId).toBe('claude')
+  expect(extractAttribution(new Headers({ 'session-id': 'codex' }), settings).sessionId).toBe('codex')
+  expect(
+    extractAttribution(new Headers({ 'session-id': 'codex', 'x-session-id': 'custom' }), {
+      ...settings,
+      sessionIdHeader: 'x-session-id',
+    }).sessionId,
+  ).toBe('custom')
 })
