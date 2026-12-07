@@ -395,7 +395,10 @@ function SidebarLiveStatus({ initialSession }: SidebarProps) {
             </div>
             <div className="h-1 overflow-hidden rounded-pill bg-surface-4">
               <div
-                className="h-full rounded-pill bg-accent transition-[width] duration-300"
+                className={cn(
+                  'h-full rounded-pill transition-[width] duration-300',
+                  hasVram && (gpuCard.memoryPercent ?? 0) >= 85 ? 'bg-warn shadow-[0_0_8px_var(--warn)]' : 'bg-accent',
+                )}
                 style={{
                   width: meterWidth(
                     hasVram ? gpuCard.memoryPercent : totalCount > 0 ? (runningCount / totalCount) * 100 : 0,

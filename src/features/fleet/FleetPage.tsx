@@ -7,7 +7,8 @@ import { useFleet } from '../../lib/queries'
 import type { ApiFleetHost } from '../../lib/schemas/fleet'
 
 export function FleetPage() {
-  const { data, error, isRefetching, refetch } = useFleet()
+  const { data, error, isRefetching, refetch, dataUpdatedAt } = useFleet()
+  const lastUpdated = dataUpdatedAt > 0 ? new Date(dataUpdatedAt).toLocaleTimeString() : null
 
   if (error) {
     return <RouteError kicker="dsh · fleet" title="Failed to load fleet" message={error.message} />
@@ -23,6 +24,11 @@ export function FleetPage() {
           variant="integrated"
           action={
             <div className="flex items-center gap-2">
+              {lastUpdated ? (
+                <span className="font-mono text-[10px] text-fg-dim" title={`last updated ${lastUpdated}`}>
+                  {lastUpdated}
+                </span>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -63,7 +69,13 @@ export function FleetPage() {
 function HostCard({ host }: { host: ApiFleetHost }) {
   const reachable = host.health.reachable
   const resident = host.running.filter((r) => r.state === 'ready').length
+  // Running models not yet ready (starting/stopping) are counted per state so mid-transition work stays visible.
+  const transitioning = new Map<string, number>()
+  for (const r of host.running) {
+    if (r.state !== 'ready') transitioning.set(r.state, (transitioning.get(r.state) ?? 0) + 1)
+  }
   const total = host.models.length
+  const healthError = host.health.error ?? null
 
   return (
     <div className="flex flex-col overflow-hidden rounded border border-border bg-surface-2">
@@ -82,11 +94,27 @@ function HostCard({ host }: { host: ApiFleetHost }) {
 
       <div className="flex items-center gap-4 border-b border-border px-3 py-2 font-mono text-[11px] text-fg-muted">
         <span>
-          <span className="text-fg">{resident}</span>/{total} resident
+          <span className="text-fg">{resident}</span>/{total} ready
         </span>
+        {[...transitioning].map(([state, count]) => (
+          <span key={state}>
+            <span className="text-fg">{count}</span> {state}
+          </span>
+        ))}
         {host.health.latencyMs != null ? <span>{host.health.latencyMs}ms</span> : null}
         {host.health.version ? <span className="truncate">{host.health.version}</span> : null}
       </div>
+
+      {!reachable ? (
+        <div className="border-b border-err/30 bg-err/10 px-3 py-2">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-err">unreachable</div>
+          {healthError ? (
+            <div className="mt-0.5 break-all font-mono text-[11px] text-fg-muted" title={healthError}>
+              {healthError}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {host.models.length === 0 ? (
@@ -97,8 +125,12 @@ function HostCard({ host }: { host: ApiFleetHost }) {
               <tr>
                 <th style={{ width: 18 }} aria-label="state" />
                 <th className="mono">id</th>
-                <th style={{ width: 90 }} className="hide-mobile">
-                  state
+                <th style={{ width: 90 }}>state</th>
+                <th style={{ width: 70 }} className="hide-mobile">
+                  ctx
+                </th>
+                <th style={{ width: 60 }} className="hide-mobile">
+                  ttl
                 </th>
               </tr>
             </thead>
@@ -106,13 +138,27 @@ function HostCard({ host }: { host: ApiFleetHost }) {
               {host.models.map((m) => {
                 const run = host.running.find((r) => r.model === m.id)
                 const state = run?.state ?? 'stopped'
+                const ctx = m.contextLength ?? run?.contextLength ?? null
+                const ttl = run?.ttl ?? null
+                const ctxLabel = ctx != null ? (ctx >= 1000 ? `${(ctx / 1000).toFixed(0)}k` : `${ctx}`) : null
+                const ttlLabel = ttl != null ? `${Math.round(ttl / 60)}m` : null
                 return (
                   <tr key={m.id}>
                     <td>
                       <StatusDot tone={stateTone(state, m.running)} live={m.running} />
                     </td>
                     <td className="mono break-all">{m.id}</td>
-                    <td className="hide-mobile font-mono text-[11px] text-fg-dim">{state}</td>
+                    <td className="font-mono text-[11px] text-fg-dim">
+                      {state}
+                      {/* ctx/ttl columns are hidden on mobile (.hide-mobile, ≤768px), so fold them in here instead. */}
+                      {ctxLabel || ttlLabel ? (
+                        <div className="min-[769px]:hidden">
+                          {[ctxLabel && `ctx ${ctxLabel}`, ttlLabel && `ttl ${ttlLabel}`].filter(Boolean).join(' · ')}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="hide-mobile font-mono text-[11px] text-fg-dim">{ctxLabel ?? '—'}</td>
+                    <td className="hide-mobile font-mono text-[11px] text-fg-dim">{ttlLabel ?? '—'}</td>
                   </tr>
                 )
               })}
