@@ -1,22 +1,28 @@
 import { StatusDot } from '../../components/StatusDot'
 import type { ApiGpuSnapshot, ApiHealth } from '../../lib/api'
 import { formatVersionLabel } from '../../lib/format'
+import type { ApiFleetResponse } from '../../lib/schemas/fleet'
+import { DashboardHostList } from './DashboardHostList'
 import { formatMiBGb } from './dashboardUtils'
 
 type Props = {
   health: ApiHealth | undefined
   gpu: ApiGpuSnapshot | undefined
+  fleet: ApiFleetResponse | undefined
 }
 
-export function DashboardTelemetryPanel({ health, gpu }: Props) {
+export function DashboardTelemetryPanel({ health, gpu, fleet }: Props) {
   const upstream = health?.upstream
   const gpus = gpu?.available ? gpu.gpus : []
   const metaGrid = 'grid items-center gap-2 [grid-template-columns:90px_minmax(0,1fr)]'
 
   return (
     <section className="panel !rounded-none border-t-0 !border-x-0 !bg-surface-1 h-full px-4 py-4 max-[900px]:h-auto max-[900px]:border-b">
-      <div className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint">Upstream</div>
-      <dl className="mb-0 mt-0 grid gap-2.5 border-b border-border pb-4">
+      <div className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-faint">
+        {fleet && fleet.hosts.length > 0 ? 'Hosts' : 'Upstream'}
+      </div>
+      {fleet && fleet.hosts.length > 0 ? <DashboardHostList hosts={fleet.hosts} /> : null}
+      <dl className={fleet && fleet.hosts.length > 0 ? 'hidden' : 'mb-0 mt-0 grid gap-2.5 border-b border-border pb-4'}>
         <div className={metaGrid}>
           <dt className="font-mono text-[10px] lowercase tracking-[0.04em] text-fg-dim">host</dt>
           <dd className="m-0 justify-self-end text-right font-mono tabular-nums text-[12px] leading-[1.35] whitespace-nowrap text-fg">

@@ -44,7 +44,7 @@ export function TopBar() {
       </button>
       <span className="text-[13px] font-medium -tracking-[0.005em]">{title}</span>
       <span className="w-px self-stretch bg-border my-2.5 mx-1 max-md:hidden" aria-hidden="true" />
-      <TopBarLiveStats />
+      <TopBarLiveStats onDashboard={leaf === '/'} />
       <div className="ml-auto flex items-center gap-1.5">
         <InferencePausedIndicator />
         <TopBarClock />
@@ -53,7 +53,8 @@ export function TopBar() {
   )
 }
 
-function TopBarLiveStats() {
+/** On the dashboard the verdict strip already carries loaded-model and req/s numbers, so only the upstream chip stays. */
+function TopBarLiveStats({ onDashboard }: { onDashboard: boolean }) {
   const { data: health } = useHealth()
   const { data: counts } = useModelCounts()
   const { data: stats } = useRequestStats()
@@ -84,28 +85,32 @@ function TopBarLiveStats() {
         </span>
       </Tooltip>
 
-      <Tooltip label="Currently loaded models" side="bottom">
-        <span className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-[11px] text-fg-muted -tracking-[0.005em] max-md:hidden">
-          <span>running</span>
-          <span className="font-medium text-fg tabular-nums">{runningLabel}</span>
-          {peerLabel != null ? (
-            <>
-              <span className="-mx-0.5 text-fg-faint" aria-hidden="true">
-                ·
-              </span>
-              <span>peer</span>
-              <span className="font-medium text-fg tabular-nums">{peerLabel}</span>
-            </>
-          ) : null}
-        </span>
-      </Tooltip>
+      {onDashboard ? null : (
+        <>
+          <Tooltip label="Currently loaded models" side="bottom">
+            <span className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-[11px] text-fg-muted -tracking-[0.005em] max-md:hidden">
+              <span>running</span>
+              <span className="font-medium text-fg tabular-nums">{runningLabel}</span>
+              {peerLabel != null ? (
+                <>
+                  <span className="-mx-0.5 text-fg-faint" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>peer</span>
+                  <span className="font-medium text-fg tabular-nums">{peerLabel}</span>
+                </>
+              ) : null}
+            </span>
+          </Tooltip>
 
-      <Tooltip label="Requests per second (1 min)" side="bottom">
-        <span className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-[11px] text-fg-muted -tracking-[0.005em] max-md:hidden">
-          <span>req/s</span>
-          <span className="font-medium text-fg tabular-nums">{reqRateLabel}</span>
-        </span>
-      </Tooltip>
+          <Tooltip label="Requests per second (1 min)" side="bottom">
+            <span className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-[11px] text-fg-muted -tracking-[0.005em] max-md:hidden">
+              <span>req/s</span>
+              <span className="font-medium text-fg tabular-nums">{reqRateLabel}</span>
+            </span>
+          </Tooltip>
+        </>
+      )}
     </>
   )
 }

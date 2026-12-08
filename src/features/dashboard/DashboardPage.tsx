@@ -1,11 +1,20 @@
 import { PageHeader } from '../../components/PageHeader'
 import { formatRate } from '../../lib/format'
-import { useGpu, useHealth, useModels, useRecentRequests, useRequestStats, useUsageSummary } from '../../lib/queries'
+import {
+  useFleet,
+  useGpu,
+  useHealth,
+  useModels,
+  useRecentRequests,
+  useRequestStats,
+  useUsageSummary,
+} from '../../lib/queries'
 import { DashboardModelsPanel } from './DashboardModelsPanel'
 import { DashboardRecentRequestsPanel } from './DashboardRecentRequestsPanel'
 import { DashboardStatCard } from './DashboardStatCard'
 import { DashboardTelemetryPanel } from './DashboardTelemetryPanel'
 import { DashboardUsageCard } from './DashboardUsageCard'
+import { DashboardVerdict } from './DashboardVerdict'
 import { formatLatency } from './dashboardUtils'
 
 export function DashboardPage() {
@@ -15,20 +24,19 @@ export function DashboardPage() {
   const { data: health } = useHealth()
   const { data: gpu } = useGpu()
   const { data: usage } = useUsageSummary()
+  const { data: fleet } = useFleet(1)
 
   return (
     <div className="content">
       <div className="page min-h-full px-0">
-        <PageHeader
-          kicker="dsh · overview"
-          title="Operator dashboard"
-          subtitle="system overview and recent activity"
-          variant="integrated"
-        />
+        <PageHeader title="Overview" subtitle="fleet state, model residency and recent activity" variant="integrated" />
+
+        <DashboardVerdict fleet={fleet} errorRate={stats?.errorRate} />
 
         <div className="grid min-h-0 flex-1 grid-cols-[250px_minmax(0,1fr)] gap-0 [grid-template-areas:'telemetry_main'] max-[900px]:flex max-[900px]:flex-none max-[900px]:flex-col">
-          <DashboardTelemetryPanel health={health} gpu={gpu} />
+          <DashboardTelemetryPanel health={health} gpu={gpu} fleet={fleet} />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 border-l border-border max-[900px]:flex-none max-[900px]:border-l-0">
+            <DashboardModelsPanel models={models} health={health} />
             <div className="dashboard-stats-row grid grid-cols-4 gap-0 border-b border-border max-[1100px]:grid-cols-2 max-[700px]:grid-cols-1">
               <DashboardStatCard
                 label="req/s · 1m"
@@ -62,7 +70,6 @@ export function DashboardPage() {
               <DashboardUsageCard label="output · 30 days" window={usage?.days30} against="vs prev 30d" days={30} />
             </div>
 
-            <DashboardModelsPanel models={models} health={health} />
             <DashboardRecentRequestsPanel requests={requests ?? null} />
           </div>
         </div>
