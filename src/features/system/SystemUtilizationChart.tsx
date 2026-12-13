@@ -1,7 +1,7 @@
 import type { ApiSystemTelemetry } from '../../lib/schemas/system'
+import { SystemChartPanel } from './SystemChartPanel'
 import { rangeXLabels, swapBands } from './systemChartAxis'
 import { formatPercent } from './systemMetrics'
-import { SystemChartPanel } from './SystemChartPanel'
 import { TimeSeriesChart } from './TimeSeriesChart'
 
 const GPU_COLOR = 'var(--series-1)'

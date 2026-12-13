@@ -1,15 +1,15 @@
 import * as v from 'valibot'
-import { RequestTimeFilterSchema } from './schemas/request-search'
 import { expect, it } from 'vitest'
 import { validateRequestsSearch } from '../features/requests/requestsSearch'
 import {
   localDateTime,
-  parseLocalDateTime,
-  requestMatchesTimeframe,
   mergeRequestIntervals,
+  parseLocalDateTime,
   requestMatchesIntervals,
+  requestMatchesTimeframe,
   requestTimeBounds,
 } from './request-timeframe'
+import { RequestTimeFilterSchema } from './schemas/request-search'
 
 it('keeps all-history unbounded and resolves rolling windows at query time', () => {
   expect(requestTimeBounds({})).toEqual({ from: undefined, to: undefined })

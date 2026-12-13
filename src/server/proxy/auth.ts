@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import type { ApiKey } from '../db/schema.ts'
 import { findKeyByHash, hasAnyUserKeys } from '../admin/api-keys.ts'
+import type { ApiKey } from '../db/schema.ts'
 import { gatewayAuthToken } from './headers.ts'
 import { checkRpm, checkTpm } from './rate-limiter.ts'
 

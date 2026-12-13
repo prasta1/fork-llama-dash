@@ -1,12 +1,12 @@
 import { ChevronDown, Search, X } from 'lucide-react'
 import type { RefObject } from 'react'
 import { Checkbox } from '../../components/Checkbox'
+import { MultiSelectFilter, type MultiSelectFilterOption } from '../../components/MultiSelectFilter'
 import {
   ResponsiveDisclosure,
   ResponsiveDisclosurePanel,
   ResponsiveDisclosureTrigger,
 } from '../../components/ResponsiveDisclosure'
-import { MultiSelectFilter, type MultiSelectFilterOption } from '../../components/MultiSelectFilter'
 import { Select, type SelectOption } from '../../components/Select'
 import type { AttributionSettings } from '../../lib/api'
 import type { RequestFilterCounts } from '../../lib/schemas/request'

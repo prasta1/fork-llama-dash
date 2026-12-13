@@ -1,5 +1,7 @@
-import { articleRoutes } from './routes/article.ts'
+import { errorMessage } from '../error-message.ts'
+import { withConditionalGet } from './conditional-json.ts'
 import { aliasRoutes } from './routes/aliases.ts'
+import { articleRoutes } from './routes/article.ts'
 import { configRoutes } from './routes/config.ts'
 import { keyRoutes } from './routes/keys.ts'
 import { mcpRelayRoutes } from './routes/mcp-relays.ts'
@@ -10,9 +12,7 @@ import { settingRoutes } from './routes/settings.ts'
 import { systemRoutes } from './routes/system.ts'
 import { error, type Route } from './routes/types.ts'
 import { upstreamCredentialRoutes } from './routes/upstream-credentials.ts'
-import { withConditionalGet } from './conditional-json.ts'
 import { usageRoutes } from './routes/usage.ts'
-import { errorMessage } from '../error-message.ts'
 
 const routes: Route[] = [
   ...articleRoutes,

@@ -1,6 +1,6 @@
 import { useRequestCount } from '../../lib/queries'
-import type { RequestListQuery } from '../../lib/request-query-data'
 import type { StatusFilter } from '../../lib/request-filters'
+import type { RequestListQuery } from '../../lib/request-query-data'
 
 type Props = { filters: RequestListQuery; status: StatusFilter; loadedCount: number; errorCount: number }
 

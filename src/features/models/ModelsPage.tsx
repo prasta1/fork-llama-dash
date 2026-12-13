@@ -1,4 +1,3 @@
-import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { Pause, Play, PowerOff, RefreshCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { PageHeader } from '../../components/PageHeader'
@@ -14,6 +13,7 @@ import {
   useUnloadAll,
   useUnloadModel,
 } from '../../lib/queries'
+import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { ModelRow } from './ModelRow'
 import { ModelsPageSkeleton } from './ModelsPageSkeleton'
 import { SelectorRow } from './SelectorRow'

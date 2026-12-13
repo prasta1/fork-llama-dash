@@ -1,5 +1,5 @@
 import { StatusDot } from '../../components/StatusDot'
-import { type PeerHealth, formatAgo } from './modelResidency'
+import { formatAgo, type PeerHealth } from './modelResidency'
 
 type Props = {
   kind: 'local' | 'peer'

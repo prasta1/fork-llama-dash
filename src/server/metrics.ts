@@ -1,8 +1,8 @@
 import { count, gte, sql } from 'drizzle-orm'
+import { db, schema } from './db/index.ts'
 import { getGpuSnapshot } from './gpu-poller.ts'
 import { inferenceBackend } from './inference/backend.ts'
 import { getRequestLogQueueStats } from './proxy/log.ts'
-import { db, schema } from './db/index.ts'
 
 const ENDPOINT_ALLOWLIST = new Set([
   '/v1/chat/completions',

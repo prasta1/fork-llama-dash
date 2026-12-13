@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { ChatMessage, MessageMetrics } from './schemas/playground'
-import { type StreamEvent, streamChatCompletion } from './stream-chat'
 import { DEFAULT_SAMPLING, usePlaygroundStorage } from './playground-storage'
 import { useModels } from './queries'
+import type { ChatMessage, MessageMetrics } from './schemas/playground'
+import { type StreamEvent, streamChatCompletion } from './stream-chat'
 import { usePlaygroundApiKey } from './use-playground-api-key'
 
 export type InspectorState = {

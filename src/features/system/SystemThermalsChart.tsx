@@ -1,6 +1,6 @@
 import type { ApiSystemTelemetry } from '../../lib/schemas/system'
-import { rangeXLabels } from './systemChartAxis'
 import { SystemChartPanel } from './SystemChartPanel'
+import { rangeXLabels } from './systemChartAxis'
 import { TimeSeriesChart } from './TimeSeriesChart'
 
 const TEMP_COLOR = 'var(--series-2)'

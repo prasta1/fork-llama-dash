@@ -3,6 +3,7 @@ import {
   ReorderRoutingRulesBodySchema,
   UpdateRoutingRuleBodySchema,
 } from '../../../lib/schemas/routing-rule.ts'
+import { errorMessage } from '../../error-message.ts'
 import {
   createRoutingRule,
   deleteRoutingRule,
@@ -11,7 +12,6 @@ import {
   updateRoutingRule,
 } from '../routing-rules.ts'
 import { error, json, parseBody, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 export const routingRoutes: Route[] = [
   {

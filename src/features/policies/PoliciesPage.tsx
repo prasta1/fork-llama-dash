@@ -5,7 +5,7 @@ import { Tabs } from '../../components/Tabs'
 import { useUpstreamCredentials } from '../../lib/queries'
 import { CredentialVaultPanelContainer } from './CredentialVaultPanelContainer'
 import { McpRelayPanelContainer } from './McpRelayPanelContainer'
-import { POLICY_TABS, type PolicyTab, isPolicyTab } from './policy-tabs'
+import { isPolicyTab, POLICY_TABS, type PolicyTab } from './policy-tabs'
 import { RoutingPanel } from './RoutingPanel'
 
 type Props = {

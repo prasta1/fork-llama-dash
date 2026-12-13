@@ -1,7 +1,6 @@
 import { Loader2, PhoneOff, Plug, RotateCcw } from 'lucide-react'
 import { Tooltip } from '../../components/Tooltip'
 import { cn } from '../../lib/cn'
-import type { ApiModel } from '../../lib/schemas/model'
 import {
   DEFAULT_REALTIME_INSTRUCTIONS,
   DEFAULT_VAD_SILENCE_MS,
@@ -11,6 +10,7 @@ import {
   type RealtimeStatus,
   type RealtimeTurnMode,
 } from '../../lib/realtime-types'
+import type { ApiModel } from '../../lib/schemas/model'
 import { PlaygroundRealtimeMicrophone } from './PlaygroundRealtimeMicrophone'
 import { PlaygroundSessionSection } from './PlaygroundSessionSection'
 import { PlaygroundSlider } from './PlaygroundSlider'

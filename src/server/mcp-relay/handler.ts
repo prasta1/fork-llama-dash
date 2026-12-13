@@ -1,20 +1,22 @@
-import { config } from '../config.ts'
+import { MCP_RELAY_ENDPOINT_PREFIX } from '../../lib/mcp-relays.ts'
 import { getMcpRelayBySlug } from '../admin/mcp-relays.ts'
 import { getAttributionSettings, getPrivacySettings } from '../admin/settings.ts'
-import { MCP_RELAY_ENDPOINT_PREFIX } from '../../lib/mcp-relays.ts'
+import { config } from '../config.ts'
+import type { ApiKey } from '../db/schema.ts'
+import { errorMessage } from '../error-message.ts'
 import { extractAttribution, type RequestAttribution } from '../proxy/attribution.ts'
 import { authenticateGatewayRequest } from '../proxy/auth.ts'
-import {
-  applyCredentialInjection,
-  auditToJson,
-  REDACTED_INJECTED_CREDENTIAL,
-} from '../proxy/credential-placeholders.ts'
 import {
   assertContentLengthWithinLimit,
   MAX_PROXY_BODY_BYTES,
   type ProxyForwardBody,
   readLimitedBytes,
 } from '../proxy/body.ts'
+import {
+  applyCredentialInjection,
+  auditToJson,
+  REDACTED_INJECTED_CREDENTIAL,
+} from '../proxy/credential-placeholders.ts'
 import { toErrorBody } from '../proxy/errors.ts'
 import { forwardUpstreamAndLog, nullUsage, writeProxyLog } from '../proxy/forward.ts'
 import {
@@ -24,8 +26,6 @@ import {
   redactSensitiveHeaders,
 } from '../proxy/headers.ts'
 import { emptyRoutingOutcome, type RoutingOutcome } from '../proxy/transforms.ts'
-import type { ApiKey } from '../db/schema.ts'
-import { errorMessage } from '../error-message.ts'
 
 export async function handleMcpRelayRequest(request: Request): Promise<Response> {
   const startedAt = Date.now()

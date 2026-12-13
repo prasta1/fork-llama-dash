@@ -1,3 +1,5 @@
+import { config } from '../config.ts'
+import { errorMessage } from '../error-message.ts'
 import { enforceAuth, resolveApiKey } from './auth.ts'
 import {
   applyTransformResultToContext,
@@ -7,18 +9,16 @@ import {
   forwardBody,
   loggedRequestBody,
   loggedRequestHeaders,
+  type ProxyContext,
   prepareBodyForRoutingIfNeeded,
   setAuthContext,
   setProxyQueryParam,
-  type ProxyContext,
 } from './context.ts'
+import { applyCredentialInjection, auditToJson } from './credential-placeholders.ts'
 import { toErrorBody } from './errors.ts'
 import { forwardUpstreamAndLog, nullUsage, writeProxyLog } from './forward.ts'
 import { resolveProxyRouting, shouldPreserveAuthorization } from './routing.ts'
 import { applyTransforms, routingOutcomeFromDecision } from './transforms.ts'
-import { applyCredentialInjection, auditToJson } from './credential-placeholders.ts'
-import { config } from '../config.ts'
-import { errorMessage } from '../error-message.ts'
 
 const HARD_BODY_CAP = 20 * 1024 * 1024
 

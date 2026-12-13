@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { useRef } from 'react'
 import type { ChangeEvent, InputHTMLAttributes } from 'react'
+import { useRef } from 'react'
 import { cn } from '../lib/cn'
 
 type NumberInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'prefix'> & {

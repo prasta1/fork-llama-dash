@@ -1,7 +1,7 @@
 import { CreateMcpRelayBodySchema } from '../../../lib/schemas/mcp-relay.ts'
+import { errorMessage } from '../../error-message.ts'
 import { createMcpRelay, deleteMcpRelay, listMcpRelays } from '../mcp-relays.ts'
 import { error, json, parseBody, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 export const mcpRelayRoutes: Route[] = [
   {

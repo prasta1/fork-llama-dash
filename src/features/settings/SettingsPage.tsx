@@ -1,6 +1,6 @@
-import { Checkbox } from '../../components/Checkbox'
 import { ChartColumnStacked, Database, KeyRound, Monitor, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { Checkbox } from '../../components/Checkbox'
 import { NumberInput } from '../../components/NumberInput'
 import { PageHeader } from '../../components/PageHeader'
 import { ThemeToggle } from '../../components/ThemeToggle'

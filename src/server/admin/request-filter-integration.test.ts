@@ -4,9 +4,9 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { createElement, type ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
+import { ALL_SET_FILTER } from '../../lib/request-filters'
 import * as schema from '../db/schema'
 import { createMigratedTestDb, insertTestRequests } from '../db/test-db'
-import { ALL_SET_FILTER } from '../../lib/request-filters'
 
 it('sends status and selected minutes through the client and route before paginating', async () => {
   const sqlite = createMigratedTestDb()

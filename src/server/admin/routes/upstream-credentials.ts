@@ -2,6 +2,8 @@ import {
   CreateUpstreamCredentialBodySchema,
   UpdateUpstreamCredentialBodySchema,
 } from '../../../lib/schemas/upstream-credential.ts'
+import { config } from '../../config.ts'
+import { errorMessage } from '../../error-message.ts'
 import {
   createUpstreamCredential,
   deleteUpstreamCredential,
@@ -10,9 +12,7 @@ import {
   listUpstreamCredentials,
   updateUpstreamCredential,
 } from '../upstream-credentials.ts'
-import { config } from '../../config.ts'
 import { error, json, parseBody, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 export const upstreamCredentialRoutes: Route[] = [
   {

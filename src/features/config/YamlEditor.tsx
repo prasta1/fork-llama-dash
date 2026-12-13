@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { highlightYaml, highlightedToJsx } from './configUtils'
+import { highlightedToJsx, highlightYaml } from './configUtils'
 
 type Props = {
   value: string

@@ -1,4 +1,3 @@
-import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
@@ -7,21 +6,22 @@ import type { ApiHealth, ApiModel, ApiModelActivityEntry } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useLoadModel, useModelActivity, useModelTimeline, useUnloadModel } from '../../lib/queries'
 import { assignSeriesSteps, seriesVar } from '../../lib/series-color'
+import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { DashboardModelGroupHeader } from './DashboardModelGroupHeader'
 import { DashboardModelRow } from './DashboardModelRow'
 import { DashboardModelsLegend } from './DashboardModelsLegend'
 import { DashboardModelsPanelSkeleton } from './DashboardModelsPanelSkeleton'
 import {
+  axisLabels,
+  buildResidencySpans,
   DEFAULT_RESIDENCY_WINDOW_MS,
+  derivePeerHealth,
+  groupModels,
+  lastLoadTimes,
   MODEL_ROW_GRID,
   RESIDENCY_WINDOWS,
   type ResidencyFrame,
   type ResidencyWindowMs,
-  axisLabels,
-  buildResidencySpans,
-  derivePeerHealth,
-  groupModels,
-  lastLoadTimes,
 } from './modelResidency'
 
 type Props = {

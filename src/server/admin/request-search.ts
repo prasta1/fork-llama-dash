@@ -1,12 +1,12 @@
 import * as v from 'valibot'
+import { ALL_SET_FILTER, ROUTING_VALUES, type SetFilter } from '../../lib/request-filters.ts'
 import { parseRequestCursor } from '../../lib/request-sort.ts'
 import {
   RequestIntervalsSchema,
-  RequestTimeFilterSchema,
   RequestSortDirSchema,
   RequestSortKeySchema,
+  RequestTimeFilterSchema,
 } from '../../lib/schemas/request-search.ts'
-import { ALL_SET_FILTER, ROUTING_VALUES, type SetFilter } from '../../lib/request-filters.ts'
 import type { RequestSearchOptions } from './requests.ts'
 
 /** Reads `name` (inclusion) or `name_not` (exclusion); a lone empty `name` selects nothing. */
@@ -20,6 +20,7 @@ function parseSetFilter(params: URLSearchParams, name: string): SetFilter | null
   if (include.length) return { mode: 'include', values }
   return values.length ? { mode: 'exclude', values } : ALL_SET_FILTER
 }
+
 import { error } from './routes/types.ts'
 
 export function parseRequestSearch(params: URLSearchParams): RequestSearchOptions | Response {

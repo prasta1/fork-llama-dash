@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm'
 import { ulid } from 'ulidx'
 import type { ApiModelSpecs } from '../lib/schemas/model'
 import { db, schema } from './db/index.ts'
-import { inferenceBackend } from './inference/backend.ts'
 import type { BackendRunningModel } from './inference/backend.ts'
+import { inferenceBackend } from './inference/backend.ts'
 
 // Models whose specs were requested during their current residency, whatever the outcome.
 // Cleared on unload so a reload, which may point at a different GGUF, is read again.

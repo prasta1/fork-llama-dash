@@ -3,8 +3,8 @@ import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { CopyButton } from '../../components/CopyButton'
-import { SessionMessageClamp } from './SessionMessageClamp'
 import { SessionEntry } from './SessionEntry'
+import { SessionMessageClamp } from './SessionMessageClamp'
 
 // CommonMark closes an unfinished list at the end of the document. Close fences
 // explicitly as well, so the truncation marker is never included in a code block.

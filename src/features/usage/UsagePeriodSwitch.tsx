@@ -1,6 +1,6 @@
+import { SegmentedControl } from '../../components/SegmentedControl'
 import type { UsagePeriodDays } from '../../lib/api'
 import { USAGE_PERIODS } from '../../lib/schemas/usage'
-import { SegmentedControl } from '../../components/SegmentedControl'
 
 type Props = {
   value: UsagePeriodDays

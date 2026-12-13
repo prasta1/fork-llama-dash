@@ -1,6 +1,6 @@
 import type { ApiUsageBreakdownRow, UsageDimension } from '../../lib/api'
-import type { RequestsSearch } from '../requests/requestsSearch'
 import { requestKeyNameFilterValue } from '../requests/requestsListUtils'
+import type { RequestsSearch } from '../requests/requestsSearch'
 
 type DimensionMeta = {
   /** Panel title: "By <title>". */

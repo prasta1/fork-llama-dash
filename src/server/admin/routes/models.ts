@@ -1,5 +1,7 @@
 import { getGpuSnapshot } from '../../gpu-poller.ts'
 import { inferenceBackend } from '../../inference/backend.ts'
+import { getModelSpecs } from '../../model-specs.ts'
+import { formatSseEvent, publishAdminEvent, subscribeAdminEvents } from '../events.ts'
 import {
   buildApiModel,
   extractModelConfig,
@@ -10,9 +12,7 @@ import {
   getModelRequests,
   getPeerHosts,
 } from '../model-detail.ts'
-import { getModelSpecs } from '../../model-specs.ts'
 import { getModelActivity, getModelTimeline } from '../model-events.ts'
-import { formatSseEvent, publishAdminEvent, subscribeAdminEvents } from '../events.ts'
 import { clamp, error, json, type Route } from './types.ts'
 
 export const modelRoutes: Route[] = [

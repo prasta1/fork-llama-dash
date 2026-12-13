@@ -1,23 +1,23 @@
+import { getAttributionSettings, getPrivacySettings } from '../admin/settings.ts'
 import type { ApiKey } from '../db/schema.ts'
 import { inferenceBackend } from '../inference/backend.ts'
-import { getAttributionSettings, getPrivacySettings } from '../admin/settings.ts'
+import { canonicalProxyEndpoint } from '../proxy-path.ts'
 import { extractAttribution, type RequestAttribution } from './attribution.ts'
 import {
   applyProxyBodyHeaders,
   applyProxyBodyTransform,
   getProxyForwardBody,
   getProxyLoggedBody,
-  prepareProxyBody,
-  type ProxyForwardBody,
   type ProxyBodySnapshot,
+  type ProxyForwardBody,
+  prepareProxyBody,
 } from './body.ts'
+import { REDACTED_INJECTED_CREDENTIAL } from './credential-placeholders.ts'
 import { deleteGatewayAuthHeaders, filterRequestHeaders, redactInjectedHeaders } from './headers.ts'
 import { proxyRoutingNeedsBody } from './routing.ts'
 import type { RoutingOutcome, TransformResult } from './transforms.ts'
 import { emptyRoutingOutcome } from './transforms.ts'
 import { selectUpstream } from './upstream.ts'
-import { canonicalProxyEndpoint } from '../proxy-path.ts'
-import { REDACTED_INJECTED_CREDENTIAL } from './credential-placeholders.ts'
 
 export type ProxyContext = {
   request: Request

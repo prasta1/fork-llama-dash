@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { RoutingDecision } from '../admin/routing-rules.ts'
 import type { RoutingRule } from '../../lib/schemas/routing-rule.ts'
+import type { RoutingDecision } from '../admin/routing-rules.ts'
 
 vi.mock('../admin/model-aliases.ts', () => ({
   resolveAlias: (model: string) => model,

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   analyzeJsonTiming,
   analyzeResponse,
-  parseRequestPayload,
   assembleSseText,
   groupHeaders,
+  parseRequestPayload,
   parseSseStream,
 } from './requestDetailUtils'
 

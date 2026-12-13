@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RoutingOutcome } from './transforms'
 import { applyCredentialInjection, placeholderForSlug, REDACTED_INJECTED_CREDENTIAL } from './credential-placeholders'
+import type { RoutingOutcome } from './transforms'
 
 const credentialMock = vi.hoisted(() => ({
   getCredentialInjectionSecret: vi.fn(),

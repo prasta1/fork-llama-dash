@@ -1,10 +1,10 @@
-import { ShimmerText } from '../../components/ShimmerText'
 import { useNavigate } from '@tanstack/react-router'
-import { Suspense, lazy, useCallback } from 'react'
+import { lazy, Suspense, useCallback } from 'react'
 import { PageHeader } from '../../components/PageHeader'
+import { ShimmerText } from '../../components/ShimmerText'
 import { Tabs } from '../../components/Tabs'
 import { usePlaygroundChat } from '../../lib/use-playground-chat'
-import { PLAYGROUND_TABS, type PlaygroundTab, isPlaygroundTab } from './playground-tabs'
+import { isPlaygroundTab, PLAYGROUND_TABS, type PlaygroundTab } from './playground-tabs'
 
 const PlaygroundChatTab = lazy(() => import('./PlaygroundChatTab').then((mod) => ({ default: mod.PlaygroundChatTab })))
 const PlaygroundImage = lazy(() => import('./PlaygroundImage').then((mod) => ({ default: mod.PlaygroundImage })))

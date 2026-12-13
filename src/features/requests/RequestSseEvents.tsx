@@ -1,11 +1,11 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown } from 'lucide-react'
 import { useMemo, useRef } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
 import { CopyButton } from '../../components/CopyButton'
 import { useStickyToggle } from '../../lib/use-sticky-toggle'
-import { assembleSseText, type ParsedSseStream, parseSseStream } from './requestDetailUtils'
 import { RequestSseEvent } from './RequestSseEvent'
 import { RequestTextView } from './RequestTextView'
+import { assembleSseText, type ParsedSseStream, parseSseStream } from './requestDetailUtils'
 import { MAX_TEXT_ROW_CHARS } from './textRows'
 
 type Props = {

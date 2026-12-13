@@ -8,8 +8,8 @@ import {
   isAllowedDirectUpstream,
   ROUTING_MATCH_FIELD_METADATA,
   RoutingActionSchema,
-  type RoutingRule,
   RoutingMatchSchema,
+  type RoutingRule,
   RoutingTargetSchema,
   type UpdateRoutingRuleBody,
 } from '../../lib/schemas/routing-rule.ts'

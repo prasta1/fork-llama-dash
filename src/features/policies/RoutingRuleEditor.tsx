@@ -1,5 +1,5 @@
-import { Checkbox } from '../../components/Checkbox'
 import { Circle } from 'lucide-react'
+import { Checkbox } from '../../components/Checkbox'
 import type { RoutingRule } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { RoutingRuleActionSection } from './RoutingRuleActionSection'

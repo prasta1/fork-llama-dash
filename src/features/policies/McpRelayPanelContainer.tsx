@@ -1,6 +1,6 @@
 import { useCreateMcpRelay, useDeleteMcpRelay, useMcpRelays, useUpstreamCredentials } from '../../lib/queries'
-import { PolicyPanel } from './PolicyPanel'
 import { McpRelayPanel } from './McpRelayPanel'
+import { PolicyPanel } from './PolicyPanel'
 
 export function McpRelayPanelContainer() {
   const { data: relays = [] } = useMcpRelays()

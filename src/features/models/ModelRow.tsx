@@ -2,11 +2,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { Play, Power } from 'lucide-react'
 import { CopyButton } from '../../components/CopyButton'
 import { StatusDot, stateTone } from '../../components/StatusDot'
+import { TextSwap } from '../../components/TextSwap'
 import { Tooltip } from '../../components/Tooltip'
 import type { ApiModel } from '../../lib/api'
 import { clickableRowFocusClass, clickableRowProps } from '../../lib/clickable-row-props'
 import { cn } from '../../lib/cn'
-import { TextSwap } from '../../components/TextSwap'
 import { formatCapabilityLabel, getModelCapabilityBadges } from './modelUtils'
 
 type Props = {

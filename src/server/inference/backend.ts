@@ -1,6 +1,6 @@
-import { config } from '../config.ts'
 import type { InferenceHardware } from '../../lib/schemas/inference-hardware.ts'
 import type { SamplingDefaults } from '../../lib/schemas/playground.ts'
+import { config } from '../config.ts'
 import { createLlamaSwapBackend } from './backends/llama-swap.ts'
 
 export type InferenceBackendKind = 'llama-swap'

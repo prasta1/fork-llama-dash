@@ -1,6 +1,6 @@
-import { cn } from '../../lib/cn'
-import type { ApiUsageReport } from '../../lib/api'
 import { NumberPopIn } from '../../components/NumberPopIn'
+import type { ApiUsageReport } from '../../lib/api'
+import { cn } from '../../lib/cn'
 import { UsageDelta } from './UsageDelta'
 import { usageTotalsCardClass, usageTotalsRowClass } from './usageTotalsStyles'
 import { formatTokens } from './usageUtils'

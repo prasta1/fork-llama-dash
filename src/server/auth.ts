@@ -1,14 +1,14 @@
-import { count } from 'drizzle-orm'
 import { passkey } from '@better-auth/passkey'
 import type { BetterAuthPlugin } from 'better-auth'
-import { betterAuth } from 'better-auth/minimal'
-import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { betterAuth } from 'better-auth/minimal'
 import { username } from 'better-auth/plugins'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
+import { count } from 'drizzle-orm'
 import { authAuditLogger } from './auth-audit.ts'
-import { db, schema } from './db/index.ts'
 import { config } from './config.ts'
+import { db, schema } from './db/index.ts'
 import { getScopedDashboardSession } from './session-scope.ts'
 
 const passkeyOrigin = config.authUrl ? new URL(config.authUrl).origin : undefined

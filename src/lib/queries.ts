@@ -12,14 +12,15 @@ import {
 import { toast } from 'sonner'
 import type { InferOutput } from 'valibot'
 import { qk } from './query-keys'
-import type { RequestTimeFilter } from './request-timeframe'
 import { invalidateRequestKeyNames } from './request-cache-updates'
 import { REQUESTS_PAGE_SIZE, type RequestListQuery, type RequestsList, type RequestsPage } from './request-query-data'
+import type { RequestTimeFilter } from './request-timeframe'
 
 export { qk } from './query-keys'
 export { REQUESTS_PAGE_SIZE } from './request-query-data'
 
 import {
+  type ApiFleetResponse,
   type ApiGpuSnapshot,
   type ApiHealth,
   type ApiKeyCreated,
@@ -31,7 +32,6 @@ import {
   type ApiModelEvent,
   type ApiRequest,
   type ApiRequestStats,
-  type ApiFleetResponse,
   type ApiSystemStatus,
   type ApiUsageReport,
   type ApiUsageSummary,

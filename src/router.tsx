@@ -1,6 +1,6 @@
 import { createRouter as createTanStackRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
 import { NavigationPending } from './components/NavigationPending'
+import { routeTree } from './routeTree.gen'
 
 function NotFound() {
   return (

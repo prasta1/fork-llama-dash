@@ -1,6 +1,6 @@
+import * as v from 'valibot'
 import { describe, expect, it } from 'vitest'
 import { CreateRoutingRuleBodySchema, type RoutingRule } from '../../lib/schemas/routing-rule'
-import * as v from 'valibot'
 import { evaluateRoutingRules, matchesRoutingRule, type RoutingContext, routingNeedsBody } from './routing-rules'
 
 function makeRule(overrides: Partial<RoutingRule> = {}): RoutingRule {

@@ -7,8 +7,8 @@ import type {
   UpdateUpstreamCredentialBody,
   UpstreamCredential,
 } from '../../lib/schemas/upstream-credential.ts'
-import { db, schema } from '../db/index.ts'
 import { config } from '../config.ts'
+import { db, schema } from '../db/index.ts'
 
 type EncryptedPayload = {
   v: 1

@@ -10,9 +10,9 @@ vi.mock('../db/index.ts', async () => ({
 }))
 vi.mock('./api-keys.ts', () => ({ getApiKeyName: () => null, getApiKeyNameMap: () => new Map() }))
 
+import { clearRecentBodiesForTest, storeRecentBodies } from '../proxy/recent-bodies'
 import { getRequestMetadataById, getRequestPayloadsById } from './requests'
 import { requestRoutes } from './routes/requests'
-import { clearRecentBodiesForTest, storeRecentBodies } from '../proxy/recent-bodies'
 
 afterEach(() => {
   vi.resetAllMocks()

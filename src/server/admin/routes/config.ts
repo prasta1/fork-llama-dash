@@ -1,9 +1,9 @@
 import { ConfigSaveBodySchema, ConfigValidateBodySchema } from '../../../lib/schemas/config'
 import { config } from '../../config.ts'
+import { errorMessage } from '../../error-message.ts'
 import { inferenceBackend } from '../../inference/backend.ts'
 import { readConfig, validateAgainstSchema, writeConfig } from '../config.ts'
 import { error, json, parseBody, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 function ensureConfigSupported() {
   if (!inferenceBackend.info.capabilities.config) return error(501, 'Inference backend does not support config editing')

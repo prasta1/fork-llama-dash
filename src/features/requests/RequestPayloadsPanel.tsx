@@ -1,8 +1,8 @@
 import type { ApiRequestMetadata } from '../../lib/schemas/request'
 import { RequestBodySkeleton } from './RequestBodySkeleton'
 import { RequestPayloadPane } from './RequestPayloadPane'
-import type { RequestPayloadState } from './requestPayloadState'
 import { byteSize, type RequestPayloadSummary } from './requestDetailUtils'
+import type { RequestPayloadState } from './requestPayloadState'
 import type { useRequestPayloadAnalysis } from './use-request-payload-analysis'
 
 type Props = {

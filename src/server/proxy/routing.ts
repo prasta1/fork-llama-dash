@@ -5,8 +5,8 @@ import {
   type RoutingDecision,
   routingNeedsBody,
 } from '../admin/routing-rules.ts'
-import type { RoutingOutcome } from './transforms.ts'
 import { estimatePromptTokens } from './tokens.ts'
+import type { RoutingOutcome } from './transforms.ts'
 
 // Resolve routing for a proxy request in a single ordered, first-match-wins pass
 // using the optimistically-resolved API key. Rules are evaluated in the same

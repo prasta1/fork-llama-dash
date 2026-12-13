@@ -47,8 +47,6 @@ export function colWidthsFor(visible: ReadonlySet<RequestsColKey>): (number | st
 
 export const REQUESTS_COL_WIDTHS = colWidthsFor(new Set(REQUESTS_ALL_COLS))
 
-export type { SortKey, SortDir } from '../../lib/request-sort'
-
 export type { RequestListFilters, RoutingFilter, StatusFilter } from '../../lib/request-filters'
 export {
   isProxyRequestKey,
@@ -57,6 +55,7 @@ export {
   REQUEST_KEY_FILTER_PROXY,
   requestKeyNameFilterValue,
 } from '../../lib/request-filters'
+export type { SortDir, SortKey } from '../../lib/request-sort'
 
 export function requestKeyLabel(r: { keyName: string | null; routingAuthMode: string | null }): string {
   if (isProxyRequestKey(r)) return 'proxy'

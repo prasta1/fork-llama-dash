@@ -1,7 +1,7 @@
 import { Check, Copy, Link } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { TextSwap } from './TextSwap'
 import { useCopyToClipboard } from '../lib/use-copy-to-clipboard'
+import { TextSwap } from './TextSwap'
 
 type CopyButtonVariant = 'text' | 'icon' | 'button'
 type CopyButtonIcon = 'copy' | 'link'

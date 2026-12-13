@@ -4,8 +4,8 @@ import { qk } from './query-keys'
 import { applyRequestFilters, isMcpRelayRequest } from './request-filters'
 import type { RequestListQuery } from './request-query-data'
 import { REQUESTS_PAGE_SIZE, type RequestsList } from './request-query-data'
-import { requestMatchesIntervals, requestMatchesTimeframe } from './request-timeframe'
 import { compareRequests, requestCursor } from './request-sort'
+import { requestMatchesIntervals, requestMatchesTimeframe } from './request-timeframe'
 import type { ApiRequest, RequestPayloadsSchema } from './schemas/request'
 
 export function trimInactiveRequestPayloads(client: QueryClient) {

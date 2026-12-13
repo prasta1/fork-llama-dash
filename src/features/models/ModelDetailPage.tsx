@@ -1,7 +1,7 @@
-import { cn } from '../../lib/cn'
-import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { RouteError } from '../../components/RouteError'
+import { cn } from '../../lib/cn'
 import { useModelDetail } from '../../lib/queries'
+import { useSkeletonReveal } from '../../lib/use-skeleton-reveal'
 import { ModelDetailContent } from './ModelDetailContent'
 import { ModelDetailSkeleton } from './ModelDetailSkeleton'
 

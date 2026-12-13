@@ -5,8 +5,8 @@ import {
   DEFAULT_THEME_MODE,
   THEME_MODE_COOKIE,
   THEME_MODE_STORAGE_KEY,
-  themes,
   themeStyleVars,
+  themes,
 } from './theme'
 
 export const THEME_INIT_SCRIPT = buildThemeInitScript()

@@ -1,5 +1,5 @@
 import { config } from '../config.ts'
-import { inferenceBackend, type InferenceBackend } from './backend.ts'
+import { type InferenceBackend, inferenceBackend } from './backend.ts'
 import { createLlamaSwapBackend } from './backends/llama-swap.ts'
 
 export type FleetHost = {

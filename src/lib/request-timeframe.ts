@@ -1,4 +1,5 @@
 import type { RequestInterval, RequestTimeFilter } from './schemas/request-search'
+
 export type { RequestInterval, RequestTimeFilter, RequestTimeframe } from './schemas/request-search'
 
 export const DEFAULT_REQUEST_TIMEFRAME = '1h'

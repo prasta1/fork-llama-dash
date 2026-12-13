@@ -1,8 +1,8 @@
 import { ArrowDown, ArrowUp, PenLine, X } from 'lucide-react'
 import type { RoutingRule } from '../../lib/api'
 import { cn } from '../../lib/cn'
-import { Chip, IconButton } from './routing-ui'
 import { formatRuleSummary } from './routing-summary'
+import { Chip, IconButton } from './routing-ui'
 
 export function RoutingRuleRow({
   rule,

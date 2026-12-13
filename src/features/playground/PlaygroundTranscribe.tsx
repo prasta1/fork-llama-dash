@@ -6,8 +6,8 @@ import { PlaygroundComposer } from './PlaygroundComposer'
 import { chipControlClass, PlaygroundComposerChip } from './PlaygroundComposerChip'
 import { PlaygroundEmptyState } from './PlaygroundEmptyState'
 import { PlaygroundModelSelect } from './PlaygroundModelSelect'
-import { formatSegmentTime, PlaygroundTranscribeResult } from './PlaygroundTranscribeResult'
 import { formatFileSize, PlaygroundTranscribeFileInput } from './PlaygroundTranscribeFileInput'
+import { formatSegmentTime, PlaygroundTranscribeResult } from './PlaygroundTranscribeResult'
 
 const RESPONSE_FORMATS = ['json', 'verbose_json', 'text', 'srt', 'vtt']
 

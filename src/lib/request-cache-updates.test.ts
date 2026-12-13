@@ -2,8 +2,8 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { expect, it } from 'vitest'
 import { qk, REQUESTS_PAGE_SIZE } from './queries'
 import { resyncLiveQueries, trimInactiveRequestPayloads, updateRequestsListCache } from './request-cache-updates'
-import type { ApiRequest } from './schemas/request'
 import { ALL_SET_FILTER } from './request-filters'
+import type { ApiRequest } from './schemas/request'
 
 const row = (n: number) => ({ id: `req_${String(n).padStart(6, '0')}`, requestClass: 'inference' }) as ApiRequest
 

@@ -1,6 +1,6 @@
 import { Tooltip } from '../../components/Tooltip'
-import { formatDuration } from '../../lib/format'
 import { cn } from '../../lib/cn'
+import { formatDuration } from '../../lib/format'
 
 type Props = {
   durationMs: number

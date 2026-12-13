@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SERIES_STEPS, assignSeriesSteps, seriesVar } from './series-color'
+import { assignSeriesSteps, SERIES_STEPS, seriesVar } from './series-color'
 
 describe('assignSeriesSteps', () => {
   it('gives every id a step within range', () => {

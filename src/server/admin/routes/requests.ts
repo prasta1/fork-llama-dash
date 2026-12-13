@@ -1,8 +1,8 @@
 import { requestCursor } from '../../../lib/request-sort.ts'
 import { parseRequestSearch } from '../request-search.ts'
 import {
-  countRecentMcpRequests,
   countMatchingRequests,
+  countRecentMcpRequests,
   getAdjacentIds,
   getFilteredRequestHistogram,
   getRequestHistogram,

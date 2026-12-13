@@ -1,11 +1,11 @@
-import type { MouseEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { MouseEvent } from 'react'
 import { StatusDot, stateTone } from '../../components/StatusDot'
 import type { ApiModel, ApiModelActivityEntry } from '../../lib/api'
 import { clickableRowFocusClass, clickableRowProps } from '../../lib/clickable-row-props'
 import { cn } from '../../lib/cn'
 import { DashboardModelTrack } from './DashboardModelTrack'
-import { MODEL_ROW_GRID, type ResidencyFrame, type ResidencySpan, formatClock, formatResident } from './modelResidency'
+import { formatClock, formatResident, MODEL_ROW_GRID, type ResidencyFrame, type ResidencySpan } from './modelResidency'
 
 type Props = {
   model: ApiModel

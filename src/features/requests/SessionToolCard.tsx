@@ -2,9 +2,9 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: Positions distinguish repeated captured lines.
 import { useMemo, useState } from 'react'
 import { formatDuration } from '../../lib/format'
-import type { TranscriptPart } from './sessionTranscript'
-import { summarizeTool } from './sessionToolSummary'
 import { SessionEntry } from './SessionEntry'
+import { summarizeTool } from './sessionToolSummary'
+import type { TranscriptPart } from './sessionTranscript'
 
 export function SessionToolCard({
   part,

@@ -1,6 +1,6 @@
 import type { RoutingRule } from '../../lib/api'
-import { Chip } from './routing-ui'
 import { formatRuleSummary } from './routing-summary'
+import { Chip } from './routing-ui'
 
 export function RoutingRulePreview({ draft, keyMap }: { draft: RoutingRule; keyMap: Map<string, string> }) {
   const preview = formatRuleSummary(draft, keyMap)

@@ -1,13 +1,13 @@
-import { CopyButton } from '../../components/CopyButton'
 import { useMemo, useState } from 'react'
+import { CopyButton } from '../../components/CopyButton'
 import { Tabs } from '../../components/Tabs'
 import { cn } from '../../lib/cn'
 import { useGpu, useModels } from '../../lib/queries'
 import type { InspectorState } from '../../lib/use-playground-chat'
+import { formatContextLength } from '../models/modelUtils'
 import { PlaygroundActiveModelCell } from './PlaygroundActiveModelCell'
 import { PlaygroundInspectorSection } from './PlaygroundInspectorSection'
 import { PlaygroundTimingBars } from './PlaygroundTimingBars'
-import { formatContextLength } from '../models/modelUtils'
 
 type InspectorTab = 'request' | 'response' | 'timing' | 'events' | 'curl'
 

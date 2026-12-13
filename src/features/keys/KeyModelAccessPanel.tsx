@@ -1,8 +1,8 @@
-import { Checkbox } from '../../components/Checkbox'
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
-import { cn } from '../../lib/cn'
+import { Checkbox } from '../../components/Checkbox'
 import type { ApiKeyModelBreakdown, ModelAccessMode } from '../../lib/api'
+import { cn } from '../../lib/cn'
 import { useModels, useUpdateKeyModels } from '../../lib/queries'
 
 type Props = {

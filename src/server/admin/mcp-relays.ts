@@ -1,11 +1,11 @@
 import { desc, eq } from 'drizzle-orm'
 import { ulid } from 'ulidx'
 import * as v from 'valibot'
+import type { CreateMcpRelayBody, McpRelay } from '../../lib/schemas/mcp-relay.ts'
 import type { CredentialBinding } from '../../lib/schemas/routing-rule.ts'
 import { CredentialBindingSchema } from '../../lib/schemas/routing-rule.ts'
-import type { CreateMcpRelayBody, McpRelay } from '../../lib/schemas/mcp-relay.ts'
-import { placeholderForSlug } from '../proxy/credential-placeholders.ts'
 import { db, schema } from '../db/index.ts'
+import { placeholderForSlug } from '../proxy/credential-placeholders.ts'
 
 export function listMcpRelays(): McpRelay[] {
   return db.select().from(schema.mcpRelays).orderBy(desc(schema.mcpRelays.createdAt)).all().map(toApiShape)

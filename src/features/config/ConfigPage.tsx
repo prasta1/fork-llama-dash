@@ -1,11 +1,11 @@
-import { ShimmerText } from '../../components/ShimmerText'
 import { AlertTriangle, AlignLeft, Check, Loader2, RefreshCw, Save } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseDocument } from 'yaml'
 import { PageHeader } from '../../components/PageHeader'
 import { RouteError } from '../../components/RouteError'
+import { ShimmerText } from '../../components/ShimmerText'
 import { SuccessCheck } from '../../components/SuccessCheck'
-import { api, type ApiConfigSaveResult } from '../../lib/api'
+import { type ApiConfigSaveResult, api } from '../../lib/api'
 import { useSystemStatus } from '../../lib/queries'
 import { YamlEditor } from './YamlEditor'
 

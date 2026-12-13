@@ -3,8 +3,8 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Router
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { NavigationOutlet } from './NavigationOutlet'
 import { RequestDetailPending } from '../features/requests/RequestDetailPending'
+import { NavigationOutlet } from './NavigationOutlet'
 import { NavigationPending } from './NavigationPending'
 
 afterEach(() => {

@@ -1,27 +1,27 @@
-import { hasDashboardUsers } from '../../auth.ts'
-import { readActivitySummary } from '../../activity.ts'
-import { config } from '../../config.ts'
 import { asc, gte } from 'drizzle-orm'
 import * as v from 'valibot'
 import {
+  type ApiSystemTelemetry,
   SYSTEM_EVENTS_WINDOW_MS,
   SYSTEM_TELEMETRY_RANGE_MS,
   SystemTelemetryRangeSchema,
-  type ApiSystemTelemetry,
 } from '../../../lib/schemas/system.ts'
+import { readActivitySummary } from '../../activity.ts'
+import { hasDashboardUsers } from '../../auth.ts'
+import { config } from '../../config.ts'
 import { databasePathInfo, db, schema, sqliteDb } from '../../db/index.ts'
-import { fleet } from '../../inference/fleet.ts'
+import { errorMessage } from '../../error-message.ts'
 import { getGpuSnapshot } from '../../gpu-poller.ts'
 import { inferenceBackend } from '../../inference/backend.ts'
+import { fleet } from '../../inference/fleet.ts'
+import { getModelFootprints } from '../../model-footprints.ts'
 import { getModelPricingStatus } from '../../pricing.ts'
 import { getRequestLogQueueStats } from '../../proxy/log.ts'
 import { compactDatabase, pruneRequestLogs } from '../../request-log-maintenance.ts'
-import { getLatestTelemetry, getTelemetryRing, TELEMETRY_INTERVAL_MS } from '../../system-telemetry.ts'
-import { getModelFootprints } from '../../model-footprints.ts'
 import { getSystemEvents } from '../../system-events.ts'
+import { getLatestTelemetry, getTelemetryRing, TELEMETRY_INTERVAL_MS } from '../../system-telemetry.ts'
 import { getUpdateCheck } from '../../update-check.ts'
 import { error, json, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 const DIRECT_TARGETS = ['https://api.openai.com/v1', 'https://api.anthropic.com/v1']
 const GIT_COMMIT = typeof __GIT_COMMIT__ === 'string' ? __GIT_COMMIT__ : 'unknown'

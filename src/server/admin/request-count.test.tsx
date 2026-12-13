@@ -4,10 +4,10 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { createElement, type ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
+import { ALL_SET_FILTER } from '../../lib/request-filters'
 import type { RequestListQuery } from '../../lib/request-query-data'
 import * as schema from '../db/schema'
 import { createMigratedTestDb, insertTestRequests } from '../db/test-db'
-import { ALL_SET_FILTER } from '../../lib/request-filters'
 
 it('counts all matches independently of loaded pages and sorting, and refreshes for arrivals', async () => {
   const sqlite = createMigratedTestDb()

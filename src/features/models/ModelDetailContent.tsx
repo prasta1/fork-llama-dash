@@ -6,9 +6,9 @@ import { StatusDot, stateTone } from '../../components/StatusDot'
 import { TextSwap } from '../../components/TextSwap'
 import type { ApiModelDetail } from '../../lib/api'
 import { useLoadModel, useModelReasoningEffort, useUnloadModel } from '../../lib/queries'
+import { formatBytesShort } from '../system/systemMetrics'
 import { ModelEventsPanel } from './ModelEventsPanel'
 import { ModelRequestsPanel } from './ModelRequestsPanel'
-import { formatBytesShort } from '../system/systemMetrics'
 import { ModelStatsRow } from './ModelStatsRow'
 import {
   formatCapabilityLabel,

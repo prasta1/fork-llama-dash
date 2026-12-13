@@ -4,11 +4,11 @@ import { memo, useRef, useState } from 'react'
 import { CopyButton } from '../../components/CopyButton'
 import { formatCompactNumber, formatDuration } from '../../lib/format'
 import { SessionAssistantMessage } from './SessionAssistantMessage'
+import { SessionCollapsedRun } from './SessionCollapsedRun'
 import { SessionContextDialog } from './SessionContextDialog'
 import { SessionEntry } from './SessionEntry'
-import { SessionToolCard } from './SessionToolCard'
 import { SessionMessageClamp } from './SessionMessageClamp'
-import { SessionCollapsedRun } from './SessionCollapsedRun'
+import { SessionToolCard } from './SessionToolCard'
 import {
   type CapturedRequest,
   parseTranscriptInput,

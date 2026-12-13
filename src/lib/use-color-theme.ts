@@ -11,10 +11,10 @@ import {
   resolveThemeMode,
   THEME_MODE_COOKIE,
   THEME_MODE_STORAGE_KEY,
-  type ThemeMode,
   type ThemeDef,
-  themes,
+  type ThemeMode,
   themeStyleVars,
+  themes,
 } from './theme'
 
 export type { ThemeMode } from './theme'

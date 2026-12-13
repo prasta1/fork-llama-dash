@@ -1,5 +1,3 @@
-import Ajv, { type ValidateFunction } from 'ajv'
-import addFormats from 'ajv-formats'
 import {
   closeSync,
   copyFileSync,
@@ -12,6 +10,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import Ajv, { type ValidateFunction } from 'ajv'
+import addFormats from 'ajv-formats'
 import { parse as parseYaml } from 'yaml'
 import { config } from '../config.ts'
 import { errorMessage } from '../error-message.ts'

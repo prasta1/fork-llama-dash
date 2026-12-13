@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import type { RequestPayloads } from '../../lib/schemas/request'
 import {
-  analyzeResponse,
   analyzeJsonTiming,
+  analyzeResponse,
   analyzeTiming,
   parseHeaderMap,
   parseRequestPayload,

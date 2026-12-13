@@ -1,7 +1,7 @@
 import { CreateModelAliasBodySchema, UpdateModelAliasBodySchema } from '../../../lib/schemas/model-alias.ts'
+import { errorMessage } from '../../error-message.ts'
 import { createModelAlias, deleteModelAlias, listModelAliases, updateModelAlias } from '../model-aliases.ts'
 import { error, json, parseBody, type Route } from './types.ts'
-import { errorMessage } from '../../error-message.ts'
 
 export const aliasRoutes: Route[] = [
   {

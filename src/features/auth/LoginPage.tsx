@@ -1,13 +1,13 @@
-import { Checkbox } from '../../components/Checkbox'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Moon, Sun } from 'lucide-react'
 import type * as React from 'react'
 import { type SyntheticEvent, useEffect, useState } from 'react'
+import { Checkbox } from '../../components/Checkbox'
 import { authClient } from '../../lib/auth-client'
 import { cn } from '../../lib/cn'
+import { useLoginMeta } from '../../lib/queries'
 import { resolveThemeMode } from '../../lib/theme'
 import { applyThemeMode, getStoredThemeMode, persistThemeMode, useColorTheme } from '../../lib/use-color-theme'
-import { useLoginMeta } from '../../lib/queries'
 
 type LoginSearch = { redirect?: string }
 type AuthMode = 'sign-in' | 'sign-up'

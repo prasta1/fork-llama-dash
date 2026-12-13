@@ -1,4 +1,4 @@
-import { SYSTEM_TELEMETRY_RANGE_MS, type ApiSystemTelemetry, type SystemTelemetryRange } from '../../lib/schemas/system'
+import { type ApiSystemTelemetry, SYSTEM_TELEMETRY_RANGE_MS, type SystemTelemetryRange } from '../../lib/schemas/system'
 import type { ChartBand } from './TimeSeriesChart'
 
 // The model watcher polls every 15 s, so a load happened somewhere in the 15 s before it was seen.

@@ -3,9 +3,9 @@ import { ChevronDown, Clock3, Info } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Tooltip } from '../../components/Tooltip'
 import {
+  DEFAULT_REQUEST_TIMEFRAME,
   localDateTime,
   REQUEST_TIMEFRAMES,
-  DEFAULT_REQUEST_TIMEFRAME,
   type RequestTimeFilter,
   type RequestTimeframe,
 } from '../../lib/request-timeframe'
@@ -19,9 +19,9 @@ import {
   formatResolvedWindow,
   makeRangeDraft,
   parsePickerDay,
+  type RangeDraft,
   startOfPickerDay,
   validateRangeDraft,
-  type RangeDraft,
 } from './requestTimeframePickerUtils'
 
 type Props = {

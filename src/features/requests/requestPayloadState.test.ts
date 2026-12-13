@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { requestPayloadState } from './requestPayloadState'
 import type { RequestPayloads } from '../../lib/schemas/request'
+import { requestPayloadState } from './requestPayloadState'
 
 const empty: RequestPayloads = { requestBody: null, responseBody: null, requestHeaders: null, responseHeaders: null }
 

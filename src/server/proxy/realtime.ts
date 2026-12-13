@@ -10,6 +10,7 @@ import { enforceAuth, type KeyResolution, resolveApiKeyToken } from './auth.ts'
 import { nullUsage, writeProxyLog } from './forward.ts'
 import { recordTokenUsage } from './rate-limiter.ts'
 import { resolveProxyRouting, shouldPreserveAuthorization } from './routing.ts'
+import { applyTransforms, emptyRoutingOutcome, type RoutingOutcome, routingOutcomeFromDecision } from './transforms.ts'
 import {
   acceptUpgrade,
   closeSafely,
@@ -26,7 +27,6 @@ import {
   writeRawHttp,
   wsKeyToken,
 } from './ws-common.ts'
-import { applyTransforms, emptyRoutingOutcome, type RoutingOutcome, routingOutcomeFromDecision } from './transforms.ts'
 
 export const REALTIME_PATH = '/v1/realtime'
 

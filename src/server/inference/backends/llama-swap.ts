@@ -1,8 +1,8 @@
-import { createLlamaSwapClient } from '../../llama-swap/client.ts'
+import { errorMessage } from '../../error-message.ts'
 import type { OpenAiModel, RunningModel } from '../../llama-swap/client.ts'
-import type { PerformanceSysStat } from '../../llama-swap/schemas.ts'
+import { createLlamaSwapClient } from '../../llama-swap/client.ts'
 import { watchLlamaSwapPauseState } from '../../llama-swap/pause-watcher.ts'
-import { inferencePaused, onInferencePausedChange, setInferencePaused } from '../pause-state.ts'
+import type { PerformanceSysStat } from '../../llama-swap/schemas.ts'
 import type {
   BackendModel,
   BackendModelCapabilities,
@@ -19,7 +19,7 @@ import {
   getLlamaSwapPeerHosts,
   getLlamaSwapSamplingDefaults,
 } from '../llama-swap-config.ts'
-import { errorMessage } from '../../error-message.ts'
+import { inferencePaused, onInferencePausedChange, setInferencePaused } from '../pause-state.ts'
 
 function pickLlamaSwapModelContextLength(model: OpenAiModel): number | null {
   return (

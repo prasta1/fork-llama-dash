@@ -1,4 +1,3 @@
-import { ShimmerText } from '../../components/ShimmerText'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react'
@@ -11,6 +10,7 @@ import {
   ResponsiveDisclosurePanel,
   ResponsiveDisclosureTrigger,
 } from '../../components/ResponsiveDisclosure'
+import { ShimmerText } from '../../components/ShimmerText'
 import { Tooltip } from '../../components/Tooltip'
 import type { ApiRequestDetail } from '../../lib/api'
 import { cn } from '../../lib/cn'

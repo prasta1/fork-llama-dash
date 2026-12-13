@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+
 type CpuSample = {
   idle: number
   total: number

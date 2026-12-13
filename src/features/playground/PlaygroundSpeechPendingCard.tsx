@@ -1,7 +1,7 @@
 import { useElapsedMs } from '../../lib/use-elapsed'
 import { PlaygroundCardHeader } from './PlaygroundCardHeader'
-import { PlaygroundSpeechPlaceholderPlayer } from './PlaygroundSpeechPlaceholderPlayer'
 import { PlaygroundProgressLine } from './PlaygroundProgressLine'
+import { PlaygroundSpeechPlaceholderPlayer } from './PlaygroundSpeechPlaceholderPlayer'
 import { formatSpeechClock, formatSpeechClockShort } from './playgroundSpeechUtils'
 
 type Props = {

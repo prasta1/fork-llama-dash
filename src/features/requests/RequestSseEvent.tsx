@@ -1,8 +1,8 @@
 import { memo } from 'react'
-import type { SseEvent } from './requestDetailUtils'
-import { RequestTextView } from './RequestTextView'
-import { MAX_TEXT_ROW_CHARS } from './textRows'
 import { formatTruncatedJson } from './format-truncated-json'
+import { RequestTextView } from './RequestTextView'
+import type { SseEvent } from './requestDetailUtils'
+import { MAX_TEXT_ROW_CHARS } from './textRows'
 
 export const RequestSseEvent = memo(function RequestSseEvent({
   event,

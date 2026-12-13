@@ -1,5 +1,5 @@
-import * as v from 'valibot'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import * as v from 'valibot'
 import { type ChatMessage, ChatMessageSchema, type SamplingParams, SamplingParamsSchema } from './schemas/playground'
 
 const LS_MESSAGES = 'playground-messages'
